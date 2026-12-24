@@ -76,7 +76,11 @@ function TextInput:setOnEnter(callback)
 end
 
 function TextInput:onEnter()
-    self.entered()
+    if self.entered then
+        self.entered()
+    else
+        self.isActive = false
+    end
 end
 
 function TextInput:customDraw()

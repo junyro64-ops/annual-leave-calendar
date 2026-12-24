@@ -275,11 +275,16 @@ function EmployeeManager.cancelLeave(name, year, month, day, amount_key, checkAd
 		and EmployeeManager.leaveDateList[year][month]
 		and EmployeeManager.leaveDateList[year][month][day]
 
-	for i = #list, 1, -1 do
-		local listItem = list[i]
-		if listItem.name == name and listItem.key == amount_key then
-			table.remove(list, i)
-			break
+	if list then
+		for i = #list, 1, -1 do
+			local listItem = list[i]
+			if listItem.name == name and listItem.key == amount_key then
+				table.remove(list, i)
+				break
+			end
+		end
+		if #list == 0 then
+			EmployeeManager.leaveDateList[year][month][day] = nil
 		end
 	end
 
