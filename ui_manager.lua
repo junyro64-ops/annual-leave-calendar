@@ -175,8 +175,7 @@ local function scrolling(popup, x, y)
     local scrollSpeed = 40
     popup.scrollY = popup.scrollY + (y * scrollSpeed)
 
-    local buttonHeight = popup.itemStride
-    local totalListHeight = #(popup.children) * buttonHeight
+    local totalListHeight = popup.contentHeight or (#(popup.children) * popup.itemStride)
     local listWindowHeight = popup.scroll_height
 
     local maxScroll = math.min(0, listWindowHeight - totalListHeight)

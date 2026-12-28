@@ -64,18 +64,19 @@ local function editEmployeePopup(name, EmployeeManager, func)
         function()
             local data = EmployeeManager.database[name]
             local employmentYear = data.employmentYear
-            local _maxLeave = tonumber(maxLeaveInput:returnText())
             local startYear = data.leaveStartYear
-            local _startMonth = tonumber(startMonthInput:returnText())
+            local maxLeave_text = tonumber(maxLeaveInput:returnText())
+            local startMonth_text = tonumber(startMonthInput:returnText())
             local position_text = positionInput:returnText()
             
-            local maxLeave = _maxLeave ~= nil and _maxLeave or data.maxLeave
-            local startMonth = _startMonth ~= nil and _startMonth or data.leaveStartMonth
+            local maxLeave = data.maxLeave
+            if maxLeave_text and maxLeave_text:match("%S") then maxLeave = tonumber(maxLeave_text) end
+
+            local startMonth = data.leaveStartMonth
+            if startMonth_text and startMonth_text:match("%S") then startMonth = tonumber(startMonth_text) end
 
             local position = data.position
-            if position_text and position_text:match("%S") then
-                position = position_text
-            end
+            if position_text and position_text:match("%S") then position = position_text end
 
             local error_check, validity = 
                 EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, startMonth, position)

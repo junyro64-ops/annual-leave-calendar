@@ -17,7 +17,7 @@ local boundaryWidth = 1200
 local boundaryHeight = 200
 local boundaryHeightAll = 800
 
-local cellWidth = boundaryWidth / 17
+local cellWidth = boundaryWidth / 18
 local cellHeight = boundaryHeight / 2
 local labelHeight = Fonts.small:getHeight()
 local labelY = (cellHeight - labelHeight) / 2
@@ -129,6 +129,8 @@ local function bottomBoundary(x, y, employee, setYearMonth, closePopup)
         )
         table.insert(monthlyData, monthlyLeaves)
     end
+
+    employee.carriedLeave = employee.carriedLeave or 0
     local leavesLeft = createLabelWithSmallFont(employee.maxLeave + employee.carriedLeave - totalUsedLeave, "RED")
 
     local label_list = {}
@@ -164,10 +166,10 @@ function EmployeeLeaveDataPopup.employee(EmployeeManager, PopupManager, name_pos
 
     local newPopup = popup:new(popupWidth, popupHeight, closePopup)
 
-    local x = (popupWidth - boundaryWidth) / 4
+    local x = (popupWidth - boundaryWidth) / 2
     local y = (popupHeight - boundaryHeight) / 2
 
-    if employee.pastLeaveData and #employee.pastLeaveData > 0 then
+    if employee.pastLeaveData and next(employee.pastLeaveData) ~= nil then
         local keys = {}
         for key, _ in pairs(employee.pastLeaveData) do
             table.insert(keys, key)
@@ -235,7 +237,7 @@ function EmployeeLeaveDataPopup.allEmployees(
     end
 
     newPopup:setScrollWindow(boundaryWidth, boundaryHeightAll)
-    newPopup.itemStride = cellHeight*1.25
+    newPopup.contentHeight = math.max(0, (index - 1) * cellHeight)
     newPopup.is_scrollable = true
 
     table.insert(PopupManager.activePopup, newPopup)

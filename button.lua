@@ -105,8 +105,8 @@ function Button:customDraw()
         height = self.Fonts.small:getHeight()
     elseif self.font_size == FONT_SIZE.small_medium then 
         love.graphics.setFont(self.Fonts.small_medium)
-        width = self.Fonts.medium:getWidth(self.text)
-        height = self.Fonts.medium:getHeight()
+        width = self.Fonts.small_medium:getWidth(self.text)
+        height = self.Fonts.small_medium:getHeight()
     elseif self.font_size == FONT_SIZE.medium then 
         love.graphics.setFont(self.Fonts.medium)
         width = self.Fonts.medium:getWidth(self.text)

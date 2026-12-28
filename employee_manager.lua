@@ -6,6 +6,21 @@ local deletedData = {}
 
 local ERROR_CHECK = require("constants").ERROR_CHECK
 local LEAVE_AMOUNT = require("constants").LEAVE_AMOUNT
+local POSITION = require("constants").POSITION
+
+local function trim(str)
+	if type(str) ~= "string" then return "" end
+	return str:match("^%s*(.-)%s*$")
+end
+
+local function isValidPosition(pos)
+	for _, validPos in ipairs(POSITION) do
+		if pos == validPos then
+			return true
+		end
+	end
+	return false
+end
 
 -- Checks if the inputs are valid in addEmployee popup
 -- The order of inputs are name, maxLeave, startYear, startMonth
@@ -17,7 +32,8 @@ local validationRules = {
 		local year = os.date("*t").year
 		return value ~= nil and ((value >= year - 1) and (value <= year))
 	end;
-	function(value) return value ~= nil and (0 < value) and (value < 13) end
+	function(value) return value ~= nil and (0 < value) and (value < 13) end;
+	function(value) return value ~= nil and isValidPosition(value) end
 }
 
 local validationCheck = {
@@ -25,11 +41,12 @@ local validationCheck = {
 	"유효하지 않은 입사 연도입니다.",
 	"유효하지 않은 연차 횟수입니다.",
 	"시작연도는 작년부터 가능합니다.",
-	"유요하지 않은 월 입니다."
+	"유요하지 않은 월 입니다.",
+	"유효하지 않은 직책입니다."
 }
 
-local function validate(name, employmentYear, maxLeave, year, month)
-	local inputData = {name, employmentYear, maxLeave, year, month}
+local function validate(name, employmentYear, maxLeave, year, month, position)
+	local inputData = {name, employmentYear, maxLeave, year, month, position}
 
 	for i, validation in ipairs(validationRules)do
 		local value = inputData[i]
@@ -42,12 +59,15 @@ local function validate(name, employmentYear, maxLeave, year, month)
 end
 
 function EmployeeManager.addEmployee(name, employmentYear, maxLeave, year, month, position)
-	if EmployeeManager.database[name .. " " .. position] then return ERROR_CHECK.DATA_EXIST, "등록된 이름입니다" end
-	
-	local validation, check = validate(name, employmentYear, maxLeave, year, month)
+	name = trim(name)
+	position = trim(position)
+
+	local validation, check = validate(name, employmentYear, maxLeave, year, month, position)
 	if not validation then
 		return ERROR_CHECK.INVALID_DATA, check
 	end
+	
+	if EmployeeManager.database[name .. " " .. position] then return ERROR_CHECK.DATA_EXIST, "등록된 이름입니다" end
 	
 	EmployeeManager.database[name .. " " .. position] = {
 		name = name,
@@ -121,26 +141,31 @@ end
 
 -- If this function is called, the popup window that called it must be closed.
 function EmployeeManager.editEmployee(_name, employmentYear, maxLeave, year, month, position)
+	position = trim(position)
 	
-	local validation, check = validate(_name, employmentYear, maxLeave, year, month)
+	local validation, check = validate(_name, employmentYear, maxLeave, year, month, position)
 	if not validation then
 		return ERROR_CHECK.INVALID_DATA, check
 	end
 	
 	local data = EmployeeManager.database[_name]
-	local name = EmployeeManager.database[_name].name
+	if not data then
+		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다"
+	end
+
+	local name = data.name
 	local newName = name .. " " .. position
+	if data.position ~= position and EmployeeManager.database[newName] then
+   		return ERROR_CHECK.DATA_EXIST, "이미 존재하는 이름과 직책입니다."
+	end
 
 	data.maxLeave = maxLeave
 	data.leaveStartMonth = month
+	data.position = position
 	data.usedLeave = calculateCycleUsedLeave(data, data.leaveStartYear)
 	
-	if data.position ~= position then
-		if EmployeeManager.database[newName] then
-			return ERROR_CHECK.DATA_EXIST, "이미 존재하는 이름과 직책입니다."
-		end
+	if _name ~= newName then
 		EmployeeManager.database[newName] = data
-		EmployeeManager.database[newName].position = position
 		EmployeeManager.database[_name] = nil
 		deleteChangeLeaveData(data, _name, newName)
 	end
@@ -249,12 +274,8 @@ function EmployeeManager.cancelLeave(name, year, month, day, amount_key, checkAd
 	if check_date == false then
 		return ERROR_CHECK.FAILED, "지난 날짜는 삭제가 불가능합니다. 관리자를 문의해주세요."
 	end
-
-	if currentCycle(name, year, month) then
-		local amount = LEAVE_AMOUNT[amount_key]
-		data.usedLeave = data.usedLeave - amount
-	end
 	
+	local removed = false
 	local leaveDates = data.leaveDates
 		and data.leaveDates[year]
 		and data.leaveDates[year][month]
@@ -264,10 +285,16 @@ function EmployeeManager.cancelLeave(name, year, month, day, amount_key, checkAd
 		for i = #leaveDates, 1, -1 do
 			if leaveDates[i] == amount_key then
 				table.remove(leaveDates, i)
+				removed = true
 				break
 			end
 		end
 		if #leaveDates == 0 then data.leaveDates[year][month][day] = nil end
+	end
+
+	if removed and currentCycle(name, year, month) then
+		local amount = LEAVE_AMOUNT[amount_key]
+		data.usedLeave = (data.usedLeave or 0) - amount
 	end
 
 	local list = EmployeeManager.leaveDateList 
