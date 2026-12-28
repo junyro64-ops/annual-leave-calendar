@@ -66,9 +66,10 @@ local function topBoundary(x, y, leaveStartYear, leaveStartMonth)
         name = createCellWithLabel(0, 0, "이름"),
         position = createCellWithLabel(cellWidth, 0, "직책"),
         max_leave = createCellWithLabel(cellWidth * 2, 0, "연차", "일수"),
-        top = topYearMonthCell(cellWidth * 3, 0, leaveStartYear, leaveStartMonth),
-        total = createCellWithLabel(cellWidth * 15, 0, "합계"),
-        left_leave = createCellWithLabel(cellWidth * 16, 0, "잔여")
+        carriedLeave = createCellWithLabel(cellWidth * 3, 0, "이월"),
+        top = topYearMonthCell(cellWidth * 4, 0, leaveStartYear, leaveStartMonth),
+        total = createCellWithLabel(cellWidth * 16, 0, "합계"),
+        left_leave = createCellWithLabel(cellWidth * 17, 0, "잔여")
     }
     
     for _,v in pairs(top_boundary) do
@@ -134,7 +135,8 @@ local function bottomBoundary(x, y, employee, setYearMonth, closePopup)
     local bottom_boundary_left = {
         createCellWithLabel(0, 0, employee.name, employee.employmentYear),
         createLabelWithSmallFont(employee.position),
-        createLabelWithSmallFont(employee.maxLeave)
+        createLabelWithSmallFont(employee.maxLeave),
+        createLabelWithSmallFont(employee.carriedLeave)
     }
     for _, v in ipairs(bottom_boundary_left) do
         table.insert(label_list, v)
@@ -148,7 +150,7 @@ local function bottomBoundary(x, y, employee, setYearMonth, closePopup)
     table.insert(label_list, leavesLeft)
 
     local bottom_cell = {}
-    for i = 1, 17, 1 do
+    for i = 1, 18, 1 do
         bottom_cell[i] = Cell:new(cellWidth * (i - 1), 0, cellWidth, cellHeight)
         bottom_cell[i]:addChild(label_list[i])
         boundary:addChild(bottom_cell[i])
@@ -162,7 +164,7 @@ function EmployeeLeaveDataPopup.employee(EmployeeManager, PopupManager, name_pos
 
     local newPopup = popup:new(popupWidth, popupHeight, closePopup)
 
-    local x = (popupWidth - boundaryWidth) / 2
+    local x = (popupWidth - boundaryWidth) / 4
     local y = (popupHeight - boundaryHeight) / 2
 
     if employee.pastLeaveData and #employee.pastLeaveData > 0 then
@@ -172,9 +174,6 @@ function EmployeeLeaveDataPopup.employee(EmployeeManager, PopupManager, name_pos
         end
         table.sort(keys)
 
-        for i, key in ipairs(keys) do
-            
-        end
     end
 
     local top_boundary = topBoundary(x, y, employee.leaveStartYear, employee.leaveStartMonth)
