@@ -65,8 +65,8 @@ local function editEmployeePopup(name, EmployeeManager, func)
             local data = EmployeeManager.database[name]
             local employmentYear = data.employmentYear
             local startYear = data.leaveStartYear
-            local maxLeave_text = tonumber(maxLeaveInput:returnText())
-            local startMonth_text = tonumber(startMonthInput:returnText())
+            local maxLeave_text = maxLeaveInput:returnText()
+            local startMonth_text = startMonthInput:returnText()
             local position_text = positionInput:returnText()
             
             local maxLeave = data.maxLeave
