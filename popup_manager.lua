@@ -45,7 +45,7 @@ local function setInputTitles(popup, x, y, text)
 end
 
 local function editEmployeePopup(name, EmployeeManager, func)
-    local newPopup = popup:new(800, 600, closePopup)
+    local newPopup = popup:new(800, 400, closePopup)
     local x = 50
     local y = 70
     setInputTitles(newPopup, x, y,     "총 연차 횟수")
@@ -55,13 +55,11 @@ local function editEmployeePopup(name, EmployeeManager, func)
     local positionInput = TextInput:new(x + 300, y * 2, 300, y)
     newPopup:addChild(positionInput)
 
-    local confirm = GraphicsButton.createButton(x + 100, y * 6 + 40, "확인")
+    local confirm = GraphicsButton.createButton(x + 100, y * 4 + 40, "확인")
     newPopup:addChild(confirm)
     confirm:setOnClick(
         function()
             local data = EmployeeManager.database[name]
-            local employmentYear = data.employmentYear
-            local startYear = data.leaveStartYear
             local maxLeave_text = maxLeaveInput:returnText()
             local position_text = positionInput:returnText()
             
@@ -72,12 +70,11 @@ local function editEmployeePopup(name, EmployeeManager, func)
             if position_text and position_text:match("%S") then position = position_text end
 
             local error_check, validity = 
-                EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, position)
+                EmployeeManager.editEmployee(name, maxLeave, position)
 
             if error_check == ERROR_CHECK.SUCCESS then closePopup() func() end
 
             PopupManager.message_popup(validity)
-
         end
     )
 

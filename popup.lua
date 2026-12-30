@@ -115,12 +115,27 @@ function popup:customDraw()
 end
 
 function popup:update(dt, x, y)
-	local x = x - self.x
-	local y = y - self.y
+	local local_x = x - self.x
+	local local_y = y - self.y
+
+	local left = self.scroll_window_x - self.x
+	local right = left + self.scroll_width
+	local top = self.scroll_window_y - self.y
+	local bottom = top + self.scroll_height
+
+	local inScrollWindow = self.is_scrollable
+			and local_x >= left and local_x <= right
+			and local_y >= top and local_y <= bottom
 
 	for _, element in ipairs(self.children) do
 		if element.update then
-			element:update(dt, x, y)
+			if element.isStatic then
+				element:update(dt, local_x, local_y)
+			elseif inScrollWindow then
+				element:update(dt, local_x, local_y - (self.scrollY or 0))
+			else
+				element:update(dt, -math.huge, -math.huge)
+			end
 		end
 	end
 end

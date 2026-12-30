@@ -695,8 +695,11 @@ function EmployeeManager.addEmployee(name, employmentYear, maxLeave, year, month
 	end
 
 	local now = os.date("*t")
-	if year == now.year and month > now.month then
+	local monthsPassed = ((now.year - year) * 12) + (now.month - month)
+	if monthsPassed < 0 then
 		return ERROR_CHECK.INVALID_DATA, "연차 시작 월은 현재 월 이후일 수 없습니다."
+	elseif monthsPassed >= 12 then
+		return ERROR_CHECK.INVALID_DATA, "이미 지난 연차 주기입니다. 현재 주기의 시작 연도와 월을 입력해주세요."
 	end
 	
 	if EmployeeManager.database[name .. " " .. position] then return ERROR_CHECK.DATA_EXIST, "등록된 이름입니다" end
@@ -775,17 +778,19 @@ local function calculateCycleUsedLeave(data, cycleStartyear)
 end
 
 -- If this function is called, the popup window that called it must be closed.
-function EmployeeManager.editEmployee(_name, employmentYear, maxLeave, year, month, position)
+function EmployeeManager.editEmployee(_name, maxLeave, position)
 	position = trim(position)
-	
-	local validation, check = validate(_name, employmentYear, maxLeave, year, month, position)
-	if not validation then
-		return ERROR_CHECK.INVALID_DATA, check
-	end
 	
 	local data = EmployeeManager.database[_name]
 	if not data then
-		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다"
+		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다."
+	end
+
+	if not validationRules[3](maxLeave) then
+		return ERROR_CHECK.INVALID_DATA, validationCheck[3]
+	end
+	if not validationCheck[6](position) then
+		return ERROR_CHECK.INVALID_DATA, validationCheck[6]
 	end
 
 	local name = data.name
@@ -795,25 +800,13 @@ function EmployeeManager.editEmployee(_name, employmentYear, maxLeave, year, mon
 	end
 
 	data.maxLeave = maxLeave
-	data.leaveStartMonth = month
-
-	local now = os.date("*t")
-	local monthsPassed = ((now.year - data.leaveStartYear) * 12) + (now.month - data.leaveStartMonth)
-	if monthsPassed < 0 then
-		data.leaveStartMonth = data.leaveStartYear - 1
-	end
-
 	data.position = position
-	data.usedLeave = calculateCycleUsedLeave(data, data.leaveStartYear)
 	
 	if _name ~= newName then
 		EmployeeManager.database[newName] = data
 		EmployeeManager.database[_name] = nil
 		deleteChangeLeaveData(data, _name, newName)
 	end
-
-	local now = os.date("*t")
-	EmployeeManager.checkLeaveStart(newName, now.year, now.month)
 
 	return ERROR_CHECK.SUCCESS, "정보를 수정했습니다."
 end
@@ -931,15 +924,15 @@ function EmployeeManager.cancelLeave(name, year, month, day, amount_key, checkAd
 		return ERROR_CHECK.FAILED, "데이터가 없습니다."
 	end
 
+	local isPastCycle, message = lockPastCycleLeave(data, year, month)
+	if isPastCycle then
+		return ERROR_CHECK.FAILED, message
+	end
+
 	local check_date = checkDate(year, month, checkAdminFunc)
 
 	if check_date == false then
 		return ERROR_CHECK.FAILED, "지난 날짜는 삭제가 불가능합니다. 관리자를 문의해주세요."
-	end
-
-	local isPastCycle, message = lockPastCycleLeave(data, year, month)
-	if isPastCycle then
-		return ERROR_CHECK.FAILED, message
 	end
 	
 	local removed = false
@@ -995,15 +988,15 @@ function EmployeeManager.useLeave(name, year, month, day, amount_key, checkAdmin
 		return ERROR_CHECK.FAILED, "데이터가 없습니다."
 	end
 
+	local isPastCycle, message = lockPastCycleLeave(data, year, month)
+	if isPastCycle then
+		return ERROR_CHECK.FAILED, message
+	end
+
 	local check_date = checkDate(year, month, checkAdminFunc)
 
 	if check_date == false then
 		return ERROR_CHECK.FAILED, "신청이 불가능합니다. 관리자를 문의해주세요."
-	end
-	
-	local isPastCycle, message = lockPastCycleLeave(data, year, month)
-	if isPastCycle then
-		return ERROR_CHECK.FAILED, message
 	end
 
 	local existingDayLeaves = data.leaveDates
@@ -1082,15 +1075,15 @@ function EmployeeManager.editLeave(name, year, month, day, original_key, edit_ke
 		return ERROR_CHECK.FAILED, "데이터가 없습니다."
 	end
 
+	local isPastCycle, message = lockPastCycleLeave(data, year, month)
+	if isPastCycle then
+		return ERROR_CHECK.FAILED, message
+	end
+
 	local check_date = checkDate(year, month, checkAdminFunc)
 
 	if check_date == false then
 		return ERROR_CHECK.FAILED, "지난 날짜는 수정이 불가능합니다. 관리자를 문의해주세요."
-	end
-
-	local isPastCycle, message = lockPastCycleLeave(data, year, month)
-	if isPastCycle then
-		return ERROR_CHECK.FAILED, message
 	end
 
 	if original_key == edit_key then
@@ -1518,13 +1511,10 @@ local function editEmployeePopup(name, EmployeeManager, func)
     local x = 50
     local y = 70
     setInputTitles(newPopup, x, y,     "총 연차 횟수")
-    setInputTitles(newPopup, x, y * 2, "연차 시작 월")
-    setInputTitles(newPopup, x, y * 3, "직책")
+    setInputTitles(newPopup, x, y * 2, "직책")
     local maxLeaveInput = TextInput:new(x + 300, y, 300, y)
     newPopup:addChild(maxLeaveInput)
-    local startMonthInput = TextInput:new(x + 300, y * 2, 300, y)
-    newPopup:addChild(startMonthInput)
-    local positionInput = TextInput:new(x + 300, y * 3, 300, y)
+    local positionInput = TextInput:new(x + 300, y * 2, 300, y)
     newPopup:addChild(positionInput)
 
     local confirm = GraphicsButton.createButton(x + 100, y * 6 + 40, "확인")
@@ -1535,20 +1525,16 @@ local function editEmployeePopup(name, EmployeeManager, func)
             local employmentYear = data.employmentYear
             local startYear = data.leaveStartYear
             local maxLeave_text = maxLeaveInput:returnText()
-            local startMonth_text = startMonthInput:returnText()
             local position_text = positionInput:returnText()
             
             local maxLeave = data.maxLeave
             if maxLeave_text and maxLeave_text:match("%S") then maxLeave = tonumber(maxLeave_text) end
 
-            local startMonth = data.leaveStartMonth
-            if startMonth_text and startMonth_text:match("%S") then startMonth = tonumber(startMonth_text) end
-
             local position = data.position
             if position_text and position_text:match("%S") then position = position_text end
 
             local error_check, validity = 
-                EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, startMonth, position)
+                EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, position)
 
             if error_check == ERROR_CHECK.SUCCESS then closePopup() func() end
 

@@ -169,14 +169,15 @@ function EmployeeLeaveDataPopup.employee(EmployeeManager, PopupManager, name_pos
     local x = (popupWidth - boundaryWidth) / 2
     local y = (popupHeight - boundaryHeight) / 2
 
+    --[[
     if employee.pastLeaveData and next(employee.pastLeaveData) ~= nil then
         local keys = {}
         for key, _ in pairs(employee.pastLeaveData) do
             table.insert(keys, key)
         end
         table.sort(keys)
-
     end
+    ]]--
 
     local top_boundary = topBoundary(x, y, employee.leaveStartYear, employee.leaveStartMonth)
     local bottom_boundary = bottomBoundary(x, y + cellHeight, employee, setYearMonth, closePopup)

@@ -45,7 +45,7 @@ local validationCheck = {
 	"유효하지 않은 입사 연도입니다.",
 	"유효하지 않은 연차 횟수입니다.",
 	"시작연도는 작년부터 가능합니다.",
-	"유요하지 않은 월입니다.",
+	"유효하지 않은 월입니다.",
 	"유효하지 않은 직책입니다."
 }
 
@@ -166,7 +166,7 @@ function EmployeeManager.editEmployee(_name, maxLeave, position)
 	if not validationRules[3](maxLeave) then
 		return ERROR_CHECK.INVALID_DATA, validationCheck[3]
 	end
-	if not validationCheck[6](position) then
+	if not validationRules[6](position) then
 		return ERROR_CHECK.INVALID_DATA, validationCheck[6]
 	end
 
