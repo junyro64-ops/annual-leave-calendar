@@ -155,17 +155,19 @@ local function calculateCycleUsedLeave(data, cycleStartyear)
 end
 
 -- If this function is called, the popup window that called it must be closed.
-function EmployeeManager.editEmployee(_name, employmentYear, maxLeave, year, month, position)
+function EmployeeManager.editEmployee(_name, maxLeave, position)
 	position = trim(position)
-	
-	local validation, check = validate(_name, employmentYear, maxLeave, year, month, position)
-	if not validation then
-		return ERROR_CHECK.INVALID_DATA, check
-	end
 	
 	local data = EmployeeManager.database[_name]
 	if not data then
-		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다"
+		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다."
+	end
+
+	if not validationRules[3](maxLeave) then
+		return ERROR_CHECK.INVALID_DATA, validationCheck[3]
+	end
+	if not validationCheck[6](position) then
+		return ERROR_CHECK.INVALID_DATA, validationCheck[6]
 	end
 
 	local name = data.name
@@ -175,25 +177,13 @@ function EmployeeManager.editEmployee(_name, employmentYear, maxLeave, year, mon
 	end
 
 	data.maxLeave = maxLeave
-	data.leaveStartMonth = month
-
-	local now = os.date("*t")
-	local monthsPassed = ((now.year - data.leaveStartYear) * 12) + (now.month - data.leaveStartMonth)
-	if monthsPassed < 0 then
-		data.leaveStartMonth = data.leaveStartMonth - 1
-	end
-
 	data.position = position
-	data.usedLeave = calculateCycleUsedLeave(data, data.leaveStartYear)
 	
 	if _name ~= newName then
 		EmployeeManager.database[newName] = data
 		EmployeeManager.database[_name] = nil
 		deleteChangeLeaveData(data, _name, newName)
 	end
-
-	local now = os.date("*t")
-	EmployeeManager.checkLeaveStart(newName, now.year, now.month)
 
 	return ERROR_CHECK.SUCCESS, "정보를 수정했습니다."
 end

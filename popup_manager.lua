@@ -49,13 +49,10 @@ local function editEmployeePopup(name, EmployeeManager, func)
     local x = 50
     local y = 70
     setInputTitles(newPopup, x, y,     "총 연차 횟수")
-    setInputTitles(newPopup, x, y * 2, "연차 시작 월")
-    setInputTitles(newPopup, x, y * 3, "직책")
+    setInputTitles(newPopup, x, y * 2, "직책")
     local maxLeaveInput = TextInput:new(x + 300, y, 300, y)
     newPopup:addChild(maxLeaveInput)
-    local startMonthInput = TextInput:new(x + 300, y * 2, 300, y)
-    newPopup:addChild(startMonthInput)
-    local positionInput = TextInput:new(x + 300, y * 3, 300, y)
+    local positionInput = TextInput:new(x + 300, y * 2, 300, y)
     newPopup:addChild(positionInput)
 
     local confirm = GraphicsButton.createButton(x + 100, y * 6 + 40, "확인")
@@ -66,20 +63,16 @@ local function editEmployeePopup(name, EmployeeManager, func)
             local employmentYear = data.employmentYear
             local startYear = data.leaveStartYear
             local maxLeave_text = maxLeaveInput:returnText()
-            local startMonth_text = startMonthInput:returnText()
             local position_text = positionInput:returnText()
             
             local maxLeave = data.maxLeave
             if maxLeave_text and maxLeave_text:match("%S") then maxLeave = tonumber(maxLeave_text) end
 
-            local startMonth = data.leaveStartMonth
-            if startMonth_text and startMonth_text:match("%S") then startMonth = tonumber(startMonth_text) end
-
             local position = data.position
             if position_text and position_text:match("%S") then position = position_text end
 
             local error_check, validity = 
-                EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, startMonth, position)
+                EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, position)
 
             if error_check == ERROR_CHECK.SUCCESS then closePopup() func() end
 
