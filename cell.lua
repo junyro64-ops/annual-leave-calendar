@@ -29,6 +29,8 @@ function Cell:customDraw()
     
     for i, child in ipairs(self.children) do
         if #self.children > 4 and i == 4 and self.type == CELL_TYPE.DAY  then
+            love.graphics.setFont(self.Fonts.extra_small)
+            love.graphics.setColor(0, 0, 0)
             love.graphics.print("외 " .. #self.children - 3 .. "명", 0, 90)
             return
         end

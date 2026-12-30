@@ -33,8 +33,10 @@ function popup:new(width, height, onClose)
 end
 
 function popup:setPositionToClick(x, y, reverse)
-	self.x = x
-	self.y = reverse and (y - self.height) or y
+	local screen_w, screen_h = love.graphics.getDimensions()
+	local targetY = reverse and (y - self.height) or y
+	self.x = math.max(0, math.min(x, screen_w - self.width))
+	self.y = math.max(0, math.min(targetY, screen_h - self.height))
 end
 
 function popup:setScrollWindow(width, height)
@@ -64,7 +66,9 @@ function popup:keypressed(key)
 	for _, element in ipairs(self.children) do
 		if element.isActive then
 			if key == "backspace" then
-				element:removeText()
+				if element.removeText then
+					element:removeText()
+				end
 			elseif key == "return" or key == "kpenter" then
 				if element.onEnter then
 					element:onEnter()
@@ -127,6 +131,10 @@ function popup:mousePressed(_x, _y, mouseButton, presses)
 
 	local function deactivate(element)
 		element.isActive = false
+		if element.compositeText and element.compositeText ~= "" then
+			element.text = (element.text or "") .. element.compositeText
+			element.compositeText = ""
+		end
 		if element.children then
 			for _, child in ipairs(element.children) do
 				deactivate(child)

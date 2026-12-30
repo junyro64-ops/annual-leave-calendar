@@ -118,9 +118,9 @@ local function smallSelectionPopup(start, selections, type, onSelect)
     newPopup.is_scrollable = true
     newPopup:setScrollWindow(200, 250)
 
-    x = 50
-    y = 20
-    local width = 100
+    x = 30
+    y = 25
+    local width = 140
     local height = 40
 
     newPopup.itemStride = height
@@ -238,8 +238,23 @@ local function openApplyLeavePopup(year, month, day, EmployeeManager, func, chec
             function ()
                 smallSelectionPopup(1, 1, CELL_TYPE.LEAVE_SELECTION, function (amount)
                     local error, message = EmployeeManager.useLeave(name, year, month, day, amount, checkAdmin)
-                    if error == ERROR_CHECK.SUCCESS then closePopup(2) func() end
-                    PopupManager.message_popup(message)
+                    if error == ERROR_CHECK.SUCCESS then 
+                        closePopup(2) 
+                        func() 
+                        PopupManager.message_popup(message)
+                    elseif error == ERROR_CHECK.CARRY_CONFIRM then
+                        PopupManager.message_popup(message, function ()
+                            local confirmError, confirmMessage = 
+                                EmployeeManager.useLeave(name, year, month, day, amount, checkAdmin, true)
+                            if confirmError == ERROR_CHECK.SUCCESS then
+                                closePopup(2)
+                                func()
+                            end
+                            PopupManager.message_popup(confirmMessage)
+                        end)
+                    else
+                        PopupManager.message_popup(message)
+                    end
                 end)
             end
         )
@@ -257,8 +272,23 @@ local function editCancelLeave(name, year, month, day, amount_key, EmployeeManag
                 function (amountEdit)
                     local error, message = 
                         EmployeeManager.editLeave(name, year, month, day, amount_key, amountEdit, checkAdmin)
-                    if error == ERROR_CHECK.SUCCESS then closePopup(2) func() end
-                    PopupManager.message_popup(message)
+                    if error == ERROR_CHECK.SUCCESS then
+                        closePopup(2)
+                        func()
+                        PopupManager.message_popup(message)
+                    elseif error == ERROR_CHECK.CARRY_CONFIRM then
+                        PopupManager.message_popup(message, function ()
+                            local confirmError, confirmMessage = 
+                                EmployeeManager.editLeave(name, year, month, day, amount_key, amountEdit, checkAdmin, true)
+                            if confirmError == ERROR_CHECK.SUCCESS then
+                                closePopup(2)
+                                func()
+                            end
+                            PopupManager.message_popup(confirmMessage)
+                        end)
+                    else
+                        PopupManager.message_popup(message)
+                    end
                 end
             )
         end,
@@ -289,7 +319,6 @@ function PopupManager.setCellPopup(cell, width, height, year, month, day, isHoli
             if employeeList then
                 local x = 20
                 local y = 50
-                local width = 200
                 local height = 30
 
                 for i = #employeeList, 1, -1 do
@@ -298,7 +327,12 @@ function PopupManager.setCellPopup(cell, width, height, year, month, day, isHoli
                     local leaveType = listItem.key
 
                     local index = 1
-                    local leaveLimit = EmployeeManager.database[employeeName].leaveDates[year][month][day]
+                    local empData = EmployeeManager.database[employeeName]
+                    local leaveLimit = empData
+                        and empData.leaveDates
+                        and empData.leaveDates[year]
+                        and empData.leaveDates[year][month]
+                        and empData.leaveDates[year][month][day]
                     if leaveLimit then
                         for j, key in ipairs(leaveLimit) do
                             if key == leaveType then
@@ -309,12 +343,15 @@ function PopupManager.setCellPopup(cell, width, height, year, month, day, isHoli
                     end
 
                     local leaveName = LEAVE_NAME[leaveType]
-                    local usedLeave = calculateUpToDateLeaves(employeeName, year, month, day, index)
+                    local usedLeave, isCarried = calculateUpToDateLeaves(employeeName, year, month, day, index)
                     local concat = employeeName .. " (" .. leaveName .. ") " .. usedLeave
-                    local employee = Button:new(x, y + ((i - 1) * height), width, height, concat)
+                    local employee = Button:new(x, y + ((i - 1) * height), width - 40, height, concat)
                     employee:setTextToLeft()
                     employee.font_size = FONT_SIZE.small_medium
                     employee.isStatic = false
+                    if isCarried then
+                        employee:setFontColor("RED")
+                    end
                     employee:setOnRightClick(
                         function ()
                             editCancelLeave(employeeName, year, month, day, leaveType, EmployeeManager, func, checkAdmin)
@@ -417,9 +454,9 @@ function PopupManager.showEmployee(EmployeeManager, calendarChanged, setYearMont
     newPopup:setPositionToClick(x, y, reverse)
     newPopup:setScrollWindow(220, 450)
 
-    x = 50
+    x = 15
     y = 25
-    local width = 230
+    local width = 200
     local height = 50
 
     newPopup.itemStride = height

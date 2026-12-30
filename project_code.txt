@@ -1,0 +1,2990 @@
+﻿
+==================== button.lua ====================
+
+local UIElement = require("ui_element")
+
+local Button = setmetatable({}, {__index = UIElement})
+Button.__index = Button
+
+local FONT_SIZE = require("constants").FONT_SIZE
+
+local STATE = {
+    IDLE = "IDLE", 
+    HOVER = "HOVER", 
+    PRESSED = "PRESSED"
+}
+
+function Button:new(x, y, width, height, text)
+    local instance = UIElement:new(x, y, width, height)
+
+    instance.state = STATE.IDLE
+    instance.text = text and text or ""
+
+    instance.textToLeft = false
+
+    instance.hasGraphic = false
+    instance.graphicIdle = nil
+    instance.graphicHover = nil
+    instance.graphicPress = nil
+
+    instance.drawLine = false
+
+    instance.font_size = FONT_SIZE.medium
+
+    setmetatable(instance, Button)
+
+    return instance
+end
+
+function Button:setText(text)
+    self.text = text
+end
+
+function Button:setFontSize(size)
+    self.font_size = size
+end
+
+function Button:update(dt, mouse_x, mouse_y)
+    local x = mouse_x or love.mouse.getX()
+    local y = mouse_y or love.mouse.getY()
+
+    local isHovering = self:isClicked(x, y)
+
+    if isHovering then
+        if love.mouse.isDown(1) then
+            self.state = STATE.PRESSED
+        else
+            self.state = STATE.HOVER
+        end
+    else
+        self.state = STATE.IDLE
+    end
+end
+
+function Button:setDrawLine()
+    self.drawLine = true
+end
+
+function Button:setGraphic(idle_image, hover_image, pressed_image)
+    if idle_image then
+        self.graphicIdle = idle_image
+        self.hasGraphic = true
+    end
+    if hover_image then
+        self.graphicHover = hover_image
+    end
+    if pressed_image then
+        self.graphicPress = pressed_image
+    end
+
+end
+
+function Button:setTextToLeft()
+    self.textToLeft = true
+end
+
+function Button:customDraw()
+
+    if self.hasGraphic then
+        local image = self.graphicIdle
+
+        if self.state == STATE.HOVER and self.graphicHover then
+            image = self.graphicHover
+        elseif self.state == STATE.PRESSED and self.graphicPress then
+            image = self.graphicPress
+        end
+        love.graphics.setColor(1,1,1)
+        love.graphics.draw(image, 0, 0)
+    elseif self.drawLine == true then
+        love.graphics.rectangle("line", 0, 0, self.width, self.height)
+    end
+    
+    local width
+    local height
+
+    if self.font_size == FONT_SIZE.small then 
+        love.graphics.setFont(self.Fonts.small)
+        width = self.Fonts.small:getWidth(self.text)
+        height = self.Fonts.small:getHeight()
+    elseif self.font_size == FONT_SIZE.small_medium then 
+        love.graphics.setFont(self.Fonts.small_medium)
+        width = self.Fonts.small_medium:getWidth(self.text)
+        height = self.Fonts.small_medium:getHeight()
+    elseif self.font_size == FONT_SIZE.medium then 
+        love.graphics.setFont(self.Fonts.medium)
+        width = self.Fonts.medium:getWidth(self.text)
+        height = self.Fonts.medium:getHeight()
+    elseif self.font_size == FONT_SIZE.large then 
+        love.graphics.setFont(self.Fonts.large)
+        width = self.Fonts.large:getWidth(self.text)
+        height = self.Fonts.large:getHeight()
+    else 
+        love.graphics.setFont(self.Fonts.extra_small)
+        width = self.Fonts.extra_small:getWidth(self.text)
+        height = self.Fonts.extra_small:getHeight()
+    end
+
+    local x_pos = (self.width - width) / 2
+    local y_pos = (self.height - height) / 2
+    if self.textToLeft then
+        x_pos = 0
+    end
+    love.graphics.print(self.text, x_pos, y_pos)
+end
+
+return Button
+
+==================== calendar_manager.lua ====================
+
+local CalendarManager = {}
+
+CalendarManager.calendarDataTree = {}
+CalendarManager.startingWeekDayTable = {}
+CalendarManager.daysInMonthTable = {}
+CalendarManager.holidayTable = {}
+
+local function calculateDays(year, month)
+    local startingWeekday = os.date(
+        "*t", 
+        os.time({year = year, month = month, day = 1})
+    ).wday
+    local daysInMonth = os.date(
+        "*t", 
+        os.time({year = year, month = month + 1, day = 0})
+    ).day
+
+    return startingWeekday, daysInMonth
+end
+
+-- loops through a 1 month calendar and does "func" operation
+function CalendarManager.loopThroughCalendar(year, month, func)
+    local days = CalendarManager.daysInMonthTable[year][month]
+
+    for d=1, days do
+        func(d)
+    end
+end
+
+-- used for creating calendar for 1 year
+function CalendarManager.createYearTree(year)
+    
+    CalendarManager.calendarDataTree[year] = {}
+    CalendarManager.startingWeekDayTable[year] = {}
+    CalendarManager.daysInMonthTable[year] = {}
+
+    for month=1, 12 do
+        local startingWeekDay, daysInMonth = calculateDays(year, month)
+        
+        CalendarManager.calendarDataTree[year][month] = {}
+        CalendarManager.startingWeekDayTable[year][month] = startingWeekDay
+        CalendarManager.daysInMonthTable[year][month] = daysInMonth
+        
+        CalendarManager.loopThroughCalendar(year, month, 
+            function(day)
+                CalendarManager.calendarDataTree[year][month][day] = { 
+                        isHoliday = false, 
+                        employees = {} 
+                    }
+                if CalendarManager.holidayTable[year] and
+                   CalendarManager.holidayTable[year][month] and
+                   CalendarManager.holidayTable[year][month][day] then
+                    CalendarManager.calendarDataTree[year][month][day].isHoliday = true
+                end
+            end
+        )
+
+        local firstSunday = (8 - startingWeekDay) % 7 + 1
+        for day = firstSunday, daysInMonth, 7 do
+            CalendarManager.calendarDataTree[year][month][day].isHoliday = true
+        end
+    end
+end
+
+function CalendarManager.destroyYearTree(year)
+    CalendarManager.calendarDataTree[year] = nil
+    CalendarManager.startingWeekDayTable[year] = nil
+    CalendarManager.daysInMonthTable[year] = nil
+end
+
+return CalendarManager
+
+
+==================== cell.lua ====================
+
+local UIElement = require("ui_element")
+
+local CELL_TYPE = require("constants").CELL_TYPE
+
+local Cell = setmetatable({}, {__index = UIElement})
+Cell.__index = Cell
+
+function Cell:new(x, y, width, height, type, value)
+    local instance = UIElement:new(x, y, width, height)
+
+    instance.type = type
+    instance.value = value
+
+    instance.line = true
+
+    setmetatable(instance, Cell)
+
+    return instance
+end
+
+function Cell:disableLine()
+    self.line = false
+end
+
+function Cell:customDraw()
+    if self.line == true then
+        love.graphics.rectangle("line", 0, 0, self.width, self.height)
+    end
+    
+    for i, child in ipairs(self.children) do
+        if #self.children > 4 and i == 4 and self.type == CELL_TYPE.DAY  then
+            love.graphics.setFont(self.Fonts.extra_small)
+            love.graphics.setColor(0, 0, 0)
+            love.graphics.print("외 " .. #self.children - 3 .. "명", 0, 90)
+            return
+        end
+		if child.draw then
+			child:draw()
+		end
+	end
+end
+
+return Cell
+
+==================== constants.lua ====================
+
+local Constants = {}
+
+Constants.ERROR_CHECK = {
+    SUCCESS = "SUCCESS",
+    FAILED = "FAILED",
+    MAX_REACHED = "MAX_REACHED",
+    NOT_FOUND = "NOT_FOUND",
+    DATA_EXIST = "DATA_EXIST",
+    CRASHED = "SYSTEM_CRASHED",
+    INVALID_DATA = "INVALID_DATA",
+    CARRY_CONFIRM = "CARRY_CONFIRM"
+}
+
+Constants.CELL_TYPE = {
+    YEAR = "YEAR",
+    MONTH = "MONTH",
+    DAY = "DAY",
+    WEEKDAY = "WEEKDAY",
+    PREVIOUS_MONTH_CELL = "PREVIOUS_MONTH_CELL",
+    NEXT_MONTH_CELL = "NEXT_MONTH_CELL",
+    LEAVE_SELECTION = "LEAVE_SELECTION"
+}
+
+Constants.SCREEN_SIZE = {
+    width = 1320,
+    height = 950
+}
+
+Constants.POP_UP = {
+    width = 400,
+    height = 200
+}
+
+Constants.MARGIN = {
+    x = 65,
+    y = 20,
+    indent = 5
+}
+
+Constants.CELL_SIZE = {
+    YEAR = { width = 170, height = 90 },
+    MONTH = { width = 1020, height = 90 },
+    DAY = { width = 170, height = 120 },
+    WEEKDAY = { width = 170, height = 40 }
+}
+
+Constants.CELL_COUNT = 42
+
+Constants.FONTS = {
+	large = love.graphics.newFont("font/NanumGothic.ttf", 45),
+	medium = love.graphics.newFont("font/NanumGothic.ttf", 26),
+	small_medium = love.graphics.newFont("font/NanumGothic.ttf", 20),
+	small = love.graphics.newFont("font/NanumGothic.ttf", 16),
+    extra_small = love.graphics.newFont("font/NanumGothic.ttf", 12)
+}
+
+Constants.FONT_SIZE = {
+    large = "LARGE",
+    medium = "MEDIUM",
+    small_medium = "SMALL_MEDIUM",
+    small = "SMALL",
+    extra_small = "EXTRA_SMALL"
+}
+
+Constants.FONT_COLOR = {
+    RED = "RED",
+    BLUE = "BLUE",
+    WHITE = "WHITE",
+    BLACK = "BLACK"
+}
+
+Constants.LEAVE_AMOUNT = {
+    LEAVE_AM_QUARTER = 0.25,
+    LEAVE_PM_QUARTER = 0.25,
+    LEAVE_AM_HALF = 0.5,
+    LEAVE_PM_HALF = 0.5,
+    LEAVE_ONE_DAY = 1
+}
+
+Constants.LEAVE_NAME = {
+    LEAVE_AM_QUARTER = "오전반반차",
+    LEAVE_PM_QUARTER = "오후반반차",
+    LEAVE_AM_HALF = "오전반차",
+    LEAVE_PM_HALF = "오후반차",
+    LEAVE_ONE_DAY = "연차"
+}
+
+Constants.LEAVE_ORDER = {
+    "LEAVE_AM_QUARTER", 
+    "LEAVE_PM_QUARTER", 
+    "LEAVE_AM_HALF", 
+    "LEAVE_PM_HALF", 
+    "LEAVE_ONE_DAY"
+}
+
+Constants.POSITION = {
+    "상무",
+    "부장",
+    "차장",
+    "과장",
+    "실장",
+    "대리",
+    "사원"
+}
+
+Constants.ButtonGraphics = {
+    idle = love.graphics.newImage("ui/button_idle.png"),
+    hover = love.graphics.newImage("ui/button_hover.png"),
+    click = love.graphics.newImage("ui/button_click.png")
+}
+
+return Constants
+
+==================== employee_leave_data_popup.lua ====================
+
+local EmployeeLeaveDataPopup = {}
+
+local Cell = require("cell")
+local popup = require("popup")
+local Button = require("button")
+
+local Fonts = require("constants").FONTS
+local FONT_SIZE = require("constants").FONT_SIZE
+
+local LEAVE_AMOUNT = require("constants").LEAVE_AMOUNT
+
+local popupWidth = 1320
+local popupHeight = 300
+local popupHeightAll = 900
+    
+local boundaryWidth = 1200
+local boundaryHeight = 200
+local boundaryHeightAll = 800
+
+local cellWidth = boundaryWidth / 18
+local cellHeight = boundaryHeight / 2
+local labelHeight = Fonts.small:getHeight()
+local labelY = (cellHeight - labelHeight) / 2
+local labelY2 = (cellHeight - (labelHeight * 2)) / 2
+
+local function setMonthLabels(container, leaveStartMonth)
+    for i = 1, 12, 1 do
+        local month = ((leaveStartMonth + (i - 1) - 1) % 12) + 1
+        local label = Button:new(cellWidth * (i - 1), cellHeight / 2, cellWidth, cellHeight / 2, month .. " 월")
+        label:setFontSize(FONT_SIZE.small)
+        label:setDrawLine()
+        container:addChild(label)
+    end
+end
+
+local function topYearMonthCell(x, y, leaveStartYear, leaveStartMonth)
+    local top = Cell:new(x, y, cellWidth * 12, cellHeight / 2)
+    local top_label = Button:new(0, labelY / 4, top.width, labelHeight,
+                        "사 용 계 획   " .. leaveStartYear .. " ~ " .. (leaveStartYear + 1))
+    top_label:setFontSize(FONT_SIZE.small)
+    top:addChild(top_label)
+    setMonthLabels(top, leaveStartMonth)
+    return top
+end
+
+local function createCellWithLabel(x, y, text, text2)
+    local label_y = text2 and labelY2 or labelY
+    local container = Cell:new(x, y, cellWidth, cellHeight)
+    local label = Button:new(0, label_y, cellWidth, labelHeight, text)
+    label:setFontSize(FONT_SIZE.small)
+    container:addChild(label)
+
+    if text2 then
+        local label2 = Button:new(0, label_y + labelHeight, cellWidth, labelHeight, text2)
+        label2:setFontSize(FONT_SIZE.small)
+        container:addChild(label2)
+    end
+
+    return container
+end
+
+local function topBoundary(x, y, leaveStartYear, leaveStartMonth)
+    local boundary = Cell:new(x, y, boundaryWidth, cellHeight)
+
+    local top_boundary = {
+        name = createCellWithLabel(0, 0, "이름"),
+        position = createCellWithLabel(cellWidth, 0, "직책"),
+        max_leave = createCellWithLabel(cellWidth * 2, 0, "연차", "일수"),
+        carriedLeave = createCellWithLabel(cellWidth * 3, 0, "이월"),
+        top = topYearMonthCell(cellWidth * 4, 0, leaveStartYear, leaveStartMonth),
+        total = createCellWithLabel(cellWidth * 16, 0, "합계"),
+        left_leave = createCellWithLabel(cellWidth * 17, 0, "잔여")
+    }
+    
+    for _,v in pairs(top_boundary) do
+        boundary:addChild(v)
+    end
+
+    return boundary
+end
+
+local function createLabelWithSmallFont(text, color, func)
+    local label = Button:new(0, 0, cellWidth, cellHeight, text)
+    label:setFontSize(FONT_SIZE.small)
+    if color then label:setFontColor(color) end
+    if func then
+        label:setOnDoubleClick(
+            function ()
+                func()
+            end
+        )
+    end
+    return label
+end
+
+
+    
+local function calculateMonthUsedLeave(data, year, month)
+    local usedLeave = 0
+    if data.leaveDates then
+        if data.leaveDates[year] then
+            if data.leaveDates[year][month] then
+                for day, dayLeaves in pairs(data.leaveDates[year][month]) do
+                    for _, v in pairs(dayLeaves) do
+                        usedLeave = usedLeave + LEAVE_AMOUNT[v]
+                    end
+                end
+            end
+        end
+    end
+    return usedLeave
+end
+
+local function bottomBoundary(x, y, employee, setYearMonth, closePopup)
+    local boundary = Cell:new(x, y, boundaryWidth, cellHeight)
+
+    local totalUsedLeave = 0
+    local monthlyData = {}
+    for i = 1, 12, 1 do
+        local month = ((employee.leaveStartMonth + (i - 1) - 1) % 12) + 1
+        local year = ((12 - employee.leaveStartMonth) < (i - 1)) and employee.leaveStartYear + 1 or employee.leaveStartYear
+        local usedLeave = calculateMonthUsedLeave(employee, year, month)
+        totalUsedLeave = totalUsedLeave + usedLeave
+        local monthlyLeaves = createLabelWithSmallFont(usedLeave, "BLACK",
+            function ()
+                closePopup()
+                setYearMonth(year, month)
+            end
+        )
+        table.insert(monthlyData, monthlyLeaves)
+    end
+
+    local carry = employee.carriedLeave or 0
+    local carryColor = carry < 0 and "RED" or "BLACK"
+    local leavesLeft = createLabelWithSmallFont(employee.maxLeave + carry - totalUsedLeave, "RED")
+
+    local label_list = {}
+    local bottom_boundary_left = {
+        createCellWithLabel(0, 0, employee.name, employee.employmentYear),
+        createLabelWithSmallFont(employee.position),
+        createLabelWithSmallFont(employee.maxLeave),
+        createLabelWithSmallFont(carry, carryColor)
+    }
+    for _, v in ipairs(bottom_boundary_left) do
+        table.insert(label_list, v)
+    end
+    for _, v in ipairs(monthlyData) do
+        table.insert(label_list, v)
+    end
+    local totalUsed = createLabelWithSmallFont(totalUsedLeave, "RED")
+    table.insert(label_list, totalUsed)
+    table.insert(label_list, leavesLeft)
+
+    local bottom_cell = {}
+    for i = 1, 18, 1 do
+        bottom_cell[i] = Cell:new(cellWidth * (i - 1), 0, cellWidth, cellHeight)
+        bottom_cell[i]:addChild(label_list[i])
+        boundary:addChild(bottom_cell[i])
+    end
+
+    return boundary
+end
+
+function EmployeeLeaveDataPopup.employee(EmployeeManager, PopupManager, name_pos, setYearMonth, closePopup)
+    local employee = EmployeeManager.database[name_pos]
+
+    local newPopup = popup:new(popupWidth, popupHeight, closePopup)
+
+    local x = (popupWidth - boundaryWidth) / 2
+    local y = (popupHeight - boundaryHeight) / 2
+
+    if employee.pastLeaveData and next(employee.pastLeaveData) ~= nil then
+        local keys = {}
+        for key, _ in pairs(employee.pastLeaveData) do
+            table.insert(keys, key)
+        end
+        table.sort(keys)
+
+    end
+
+    local top_boundary = topBoundary(x, y, employee.leaveStartYear, employee.leaveStartMonth)
+    local bottom_boundary = bottomBoundary(x, y + cellHeight, employee, setYearMonth, closePopup)
+    
+    newPopup:addChild(top_boundary)
+    newPopup:addChild(bottom_boundary)
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+function EmployeeLeaveDataPopup.allEmployees(
+        EmployeeManager, PopupManager, setYearMonth, closePopup, orderEmployeeByPosition
+    )
+
+    local newPopup = popup:new(popupWidth, popupHeightAll, closePopup)
+
+    local x = (popupWidth - boundaryWidth) / 2
+    local y = (popupHeightAll - boundaryHeightAll) / 2
+
+    local sortedNames = orderEmployeeByPosition(EmployeeManager)
+    local leaveTable = {}
+    local yearMonthKey = {}
+
+    for _, name in ipairs(sortedNames) do
+        local employee = EmployeeManager.database[name]
+
+        local year = employee.leaveStartYear
+        local month = employee.leaveStartMonth
+
+        if year and month then
+            local key = string.format("%04d-%02d", year, month)
+            if not leaveTable[key] then
+                leaveTable[key] = {
+                    year = year,
+                    month = month,
+                    employees = {}
+                }
+                table.insert(yearMonthKey, key)
+            end
+            table.insert(leaveTable[key].employees, employee)
+        end
+    end
+
+    local index = 0
+    for _, key in ipairs(yearMonthKey) do
+        local group = leaveTable[key]
+        local top_boundary = topBoundary(x, y + (index * cellHeight), group.year, group.month)
+        top_boundary.isStatic = false
+        newPopup:addChild(top_boundary)
+        index = index + 1
+        for _, employee in ipairs(group.employees) do
+            local bottom_boundary = bottomBoundary(x, y + (index * cellHeight), employee, setYearMonth, closePopup)
+            bottom_boundary.isStatic = false
+            newPopup:addChild(bottom_boundary)
+            index = index + 1
+        end
+        index = index + 1
+    end
+
+    newPopup:setScrollWindow(boundaryWidth, boundaryHeightAll)
+    newPopup.contentHeight = math.max(0, (index - 1) * cellHeight)
+    newPopup.is_scrollable = true
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+return EmployeeLeaveDataPopup
+
+==================== employee_manager.lua ====================
+
+local EmployeeManager = {}
+EmployeeManager.database = {}
+EmployeeManager.leaveDateList = {}
+
+local deletedData = {}
+
+local ERROR_CHECK = require("constants").ERROR_CHECK
+local LEAVE_AMOUNT = require("constants").LEAVE_AMOUNT
+local POSITION = require("constants").POSITION
+
+local function trim(str)
+	if type(str) ~= "string" then return "" end
+	return str:match("^%s*(.-)%s*$")
+end
+
+local function isValidPosition(pos)
+	for _, validPos in ipairs(POSITION) do
+		if pos == validPos then
+			return true
+		end
+	end
+	return false
+end
+
+local function isInteger(v)
+	return v ~= nil and math.floor(v) == v	
+end
+
+-- Checks if the inputs are valid in addEmployee popup
+-- The order of inputs are name, maxLeave, startYear, startMonth
+local validationRules = {
+	function(value) return value ~= nil and string.len(value) > 0 end;
+	function(value) return isInteger(value) and (value > 1999) and (value <= os.date("*t").year) end;
+	function(value) return value ~= nil and (value > 0) and (value < 50) end;
+	function(value) 
+		local year = os.date("*t").year
+		return isInteger(value) and ((value >= year - 1) and (value <= year))
+	end;
+	function(value) return isInteger(value) and (0 < value) and (value < 13) end;
+	function(value) return value ~= nil and isValidPosition(value) end
+}
+
+local validationCheck = {
+	"이름이 입력되지 않았습니다.",
+	"유효하지 않은 입사 연도입니다.",
+	"유효하지 않은 연차 횟수입니다.",
+	"시작연도는 작년부터 가능합니다.",
+	"유요하지 않은 월입니다.",
+	"유효하지 않은 직책입니다."
+}
+
+local function validate(name, employmentYear, maxLeave, year, month, position)
+	local inputData = {name, employmentYear, maxLeave, year, month, position}
+
+	for i, validation in ipairs(validationRules)do
+		local value = inputData[i]
+		if validation and not validation(value) then 
+			return false, validationCheck[i]
+		end
+	end
+
+	return true, 0
+end
+
+function EmployeeManager.addEmployee(name, employmentYear, maxLeave, year, month, position)
+	name = trim(name)
+	position = trim(position)
+
+	local validation, check = validate(name, employmentYear, maxLeave, year, month, position)
+	if not validation then
+		return ERROR_CHECK.INVALID_DATA, check
+	end
+
+	local now = os.date("*t")
+	if year == now.year and month > now.month then
+		return ERROR_CHECK.INVALID_DATA, "연차 시작 월은 현재 월 이후일 수 없습니다."
+	end
+	
+	if EmployeeManager.database[name .. " " .. position] then return ERROR_CHECK.DATA_EXIST, "등록된 이름입니다" end
+	
+	EmployeeManager.database[name .. " " .. position] = {
+		name = name,
+		employmentYear = employmentYear,
+		maxLeave = maxLeave,
+		leaveStartYear = year,
+		leaveStartMonth = month,
+		position = position,
+		carriedLeave = 0,
+		usedLeave = 0,
+		leaveDates = {}, -- saves leave names in [year][month][day] table
+		pastLeaveData = {}
+	}
+
+	local now = os.date("*t")
+	EmployeeManager.checkLeaveStart(name .. " " .. position, now.year, now.month)
+
+	return ERROR_CHECK.SUCCESS, "등록됐습니다."
+end
+
+local function deleteChangeLeaveData(employee, oldName, newName)
+	if employee.leaveDates then
+		for year, months in pairs(employee.leaveDates) do
+			for month, days in pairs(months) do
+				for day, _ in pairs(days) do
+					if EmployeeManager.leaveDateList[year] and
+						EmployeeManager.leaveDateList[year][month] and
+						EmployeeManager.leaveDateList[year][month][day] then
+							local list = EmployeeManager.leaveDateList[year][month][day]
+							for i = #list, 1, -1 do
+								local listItem = list[i]
+								if listItem.name == oldName then
+									if newName then
+										listItem.name = newName
+									else
+										table.remove(list, i)
+									end
+								end
+							end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function calculateCycleUsedLeave(data, cycleStartyear)
+	if not data or not data.leaveDates then return 0 end
+
+	local startMonth = data.leaveStartMonth
+	local total = 0
+
+	local function sumMonth (y, m)
+		if data.leaveDates[y] and data.leaveDates[y][m] then
+			for _, leaveList in pairs(data.leaveDates[y][m]) do
+				for _, leaveKey in ipairs(leaveList) do
+					total = total + (LEAVE_AMOUNT[leaveKey] or 0)
+				end
+			end
+		end
+	end
+
+	for m = startMonth, 12 do
+		sumMonth(cycleStartyear, m)
+	end
+
+	for m = 1, startMonth - 1 do
+		sumMonth(cycleStartyear + 1, m)
+	end
+
+	return total
+
+end
+
+-- If this function is called, the popup window that called it must be closed.
+function EmployeeManager.editEmployee(_name, employmentYear, maxLeave, year, month, position)
+	position = trim(position)
+	
+	local validation, check = validate(_name, employmentYear, maxLeave, year, month, position)
+	if not validation then
+		return ERROR_CHECK.INVALID_DATA, check
+	end
+	
+	local data = EmployeeManager.database[_name]
+	if not data then
+		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다"
+	end
+
+	local name = data.name
+	local newName = name .. " " .. position
+	if data.position ~= position and EmployeeManager.database[newName] then
+   		return ERROR_CHECK.DATA_EXIST, "이미 존재하는 이름과 직책입니다."
+	end
+
+	data.maxLeave = maxLeave
+	data.leaveStartMonth = month
+
+	local now = os.date("*t")
+	local monthsPassed = ((now.year - data.leaveStartYear) * 12) + (now.month - data.leaveStartMonth)
+	if monthsPassed < 0 then
+		data.leaveStartMonth = data.leaveStartYear - 1
+	end
+
+	data.position = position
+	data.usedLeave = calculateCycleUsedLeave(data, data.leaveStartYear)
+	
+	if _name ~= newName then
+		EmployeeManager.database[newName] = data
+		EmployeeManager.database[_name] = nil
+		deleteChangeLeaveData(data, _name, newName)
+	end
+
+	local now = os.date("*t")
+	EmployeeManager.checkLeaveStart(newName, now.year, now.month)
+
+	return ERROR_CHECK.SUCCESS, "정보를 수정했습니다."
+end
+
+function EmployeeManager.deleteEmployee(name)
+	if not EmployeeManager.database[name] then 
+		return ERROR_CHECK.NOT_FOUND, "사원이 없습니다."
+	end
+
+	deleteChangeLeaveData(EmployeeManager.database[name], name)
+
+	deletedData[name] = EmployeeManager.database[name]
+	EmployeeManager.database[name] = nil
+
+	return ERROR_CHECK.SUCCESS, "사원 정보를 삭제했습니다."
+end
+
+function EmployeeManager.getEmployeeData(name)
+	local data = EmployeeManager.database[name]
+
+	if not data then
+		return nil
+	else
+		return data
+	end
+end
+
+function EmployeeManager.getDeletedData()
+	return deletedData
+end
+
+local function getCycleStartYear(data, year, month)
+	if month < data.leaveStartMonth then
+		return year - 1
+	end
+	return year
+end
+
+-- this function should run whenver the application loads
+--   so that it can reset the leave record for another year
+--   but keep the leave dates data for future checks
+function EmployeeManager.checkLeaveStart(name, year, month)
+	local data = EmployeeManager.database[name]
+	if not data then
+		return ERROR_CHECK.FAILED, "데이터가 없습니다."
+	end
+	local monthsPassed = ((year - data.leaveStartYear) * 12) + (month - data.leaveStartMonth)
+
+	while monthsPassed >= 12 do
+		local carry = data.carriedLeave or 0
+		local used = data.usedLeave or 0
+
+		data.pastLeaveData = data.pastLeaveData or {}
+		data.pastLeaveData[data.leaveStartYear] = {
+			maxLeave = data.maxLeave,
+			leaveStartMonth = data.leaveStartMonth,
+			usedLeave = used,
+			carriedLeave = carry
+		}
+
+		local remaining = data.maxLeave + carry - used
+		data.carriedLeave = (remaining < 0) and remaining or 0
+		data.leaveStartYear = data.leaveStartYear + 1
+		data.usedLeave = calculateCycleUsedLeave(data, data.leaveStartYear)
+
+		monthsPassed = ((year - data.leaveStartYear) * 12) + (month - data.leaveStartMonth)
+	end
+end
+
+function EmployeeManager.getPastLeaveData(name, year)
+	local data = EmployeeManager.database[name]
+	if data and data.pastLeaveData then
+		return data.pastLeaveData[year]
+	end
+	return nil
+end
+
+local function checkDate(year, month, checkAdminFunc)
+	local checkAdmin = checkAdminFunc()
+	if checkAdmin == true then return true end
+
+	local time = os.date("*t")
+
+	if year < time.year then return false end
+
+	if year == time.year and month < time.month then return false end
+
+	return true
+end
+
+local function currentCycle(name, year, month)
+	local data = EmployeeManager.database[name]
+
+	if year == data.leaveStartYear and month >= data.leaveStartMonth then
+		return true
+	elseif year == data.leaveStartYear + 1 and month < data.leaveStartMonth then
+		return true
+	else 
+		return false
+	end
+end
+
+local function lockPastCycleLeave(data, year, month)
+	local targetCycleYear = getCycleStartYear(data, year, month)
+	if targetCycleYear < data.leaveStartYear then
+		return true, "이전 연차 주기는 수정할 수 없습니다."
+	end
+	return false
+end
+
+function EmployeeManager.cancelLeave(name, year, month, day, amount_key, checkAdminFunc)
+	local data = EmployeeManager.database[name]
+
+	if not data then
+		return ERROR_CHECK.FAILED, "데이터가 없습니다."
+	end
+
+	local check_date = checkDate(year, month, checkAdminFunc)
+
+	if check_date == false then
+		return ERROR_CHECK.FAILED, "지난 날짜는 삭제가 불가능합니다. 관리자를 문의해주세요."
+	end
+
+	local isPastCycle, message = lockPastCycleLeave(data, year, month)
+	if isPastCycle then
+		return ERROR_CHECK.FAILED, message
+	end
+	
+	local removed = false
+	local leaveDates = data.leaveDates
+		and data.leaveDates[year]
+		and data.leaveDates[year][month]
+		and data.leaveDates[year][month][day]
+
+	if leaveDates then
+		for i = #leaveDates, 1, -1 do
+			if leaveDates[i] == amount_key then
+				table.remove(leaveDates, i)
+				removed = true
+				break
+			end
+		end
+		if #leaveDates == 0 then data.leaveDates[year][month][day] = nil end
+	end
+
+	if removed and currentCycle(name, year, month) then
+		local amount = LEAVE_AMOUNT[amount_key] or 0
+		data.usedLeave = (data.usedLeave or 0) - amount
+	end
+
+	local list = EmployeeManager.leaveDateList 
+		and EmployeeManager.leaveDateList[year]
+		and EmployeeManager.leaveDateList[year][month]
+		and EmployeeManager.leaveDateList[year][month][day]
+
+	if list then
+		for i = #list, 1, -1 do
+			local listItem = list[i]
+			if listItem.name == name and listItem.key == amount_key then
+				table.remove(list, i)
+				break
+			end
+		end
+		if #list == 0 then
+			EmployeeManager.leaveDateList[year][month][day] = nil
+		end
+	end
+
+	return ERROR_CHECK.SUCCESS, "취소했습니다."
+end
+
+function EmployeeManager.useLeave(name, year, month, day, amount_key, checkAdminFunc, allowCarry)
+	-- amount is LEAVE_NAME constant's key
+	-- local data is just a pointer to the employee's database
+	-- everything updated on 'data' will actually be set to the employee's database
+	local data = EmployeeManager.database[name]
+
+	if not data then
+		return ERROR_CHECK.FAILED, "데이터가 없습니다."
+	end
+
+	local check_date = checkDate(year, month, checkAdminFunc)
+
+	if check_date == false then
+		return ERROR_CHECK.FAILED, "신청이 불가능합니다. 관리자를 문의해주세요."
+	end
+	
+	local isPastCycle, message = lockPastCycleLeave(data, year, month)
+	if isPastCycle then
+		return ERROR_CHECK.FAILED, message
+	end
+
+	local existingDayLeaves = data.leaveDates
+		and data.leaveDates[year]
+		and data.leaveDates[year][month]
+		and data.leaveDates[year][month][day]
+
+	
+	local dayTotal = 0
+	if existingDayLeaves then
+		for _, key in ipairs(existingDayLeaves) do
+			if key == amount_key then
+				return ERROR_CHECK.DATA_EXIST, "이미 사용한 연차입니다."
+			end
+			dayTotal = dayTotal + (LEAVE_AMOUNT[key] or 0)
+		end
+	end
+	if dayTotal + LEAVE_AMOUNT[amount_key] > 1 then
+		return ERROR_CHECK.INVALID_DATA, "하루 연차 사용량은 1일을 초과할 수 없습니다."
+	end
+
+	local amount = LEAVE_AMOUNT[amount_key] or 0
+	local targetCycleYear = getCycleStartYear(data, year, month)
+	local isAdmin = checkAdminFunc and checkAdminFunc() or false
+	
+	if currentCycle(name, year, month) then
+		local carry = data.carriedLeave or 0
+		data.usedLeave = data.usedLeave or 0
+		local effectiveLimit = data.maxLeave + carry
+		local newUsed = data.usedLeave + amount
+
+		if newUsed > effectiveLimit then
+			if isAdmin then
+				if not allowCarry then
+					local overage = effectiveLimit - newUsed
+					return ERROR_CHECK.CARRY_CONFIRM,
+							string.format("연차 한도를 초과합니다 (잔여: %g일). 이월하시겠습니까?", overage)
+				end
+			else
+				return ERROR_CHECK.MAX_REACHED, "연차 횟수를 초과했습니다."
+			end
+		end
+
+		data.usedLeave = newUsed
+	elseif targetCycleYear > data.leaveStartYear then
+		local futureCycleUsed = calculateCycleUsedLeave(data, targetCycleYear)
+		local pendingCarry = 0
+		if targetCycleYear == data.leaveStartYear + 1 then
+			local currentRemaining = data.maxLeave + (data.carriedLeave or 0) - (data.usedLeave or 0)
+			pendingCarry = (currentRemaining < 0) and currentRemaining or 0
+		end
+		if (futureCycleUsed + amount) > (data.maxLeave + pendingCarry) then
+			return ERROR_CHECK.MAX_REACHED, "연차 횟수를 초과했습니다."
+		end
+	end
+
+	data.leaveDates = data.leaveDates or {}	
+	data.leaveDates[year] = data.leaveDates[year] or {}
+	data.leaveDates[year][month] = data.leaveDates[year][month] or {}
+	data.leaveDates[year][month][day] = data.leaveDates[year][month][day] or {}
+	table.insert(data.leaveDates[year][month][day], amount_key)
+
+	EmployeeManager.leaveDateList = EmployeeManager.leaveDateList or {}
+	EmployeeManager.leaveDateList[year] = EmployeeManager.leaveDateList[year] or {}
+	EmployeeManager.leaveDateList[year][month] = EmployeeManager.leaveDateList[year][month] or {}
+	EmployeeManager.leaveDateList[year][month][day] = EmployeeManager.leaveDateList[year][month][day] or {}
+	table.insert(EmployeeManager.leaveDateList[year][month][day], {name = name, key = amount_key})
+
+	return ERROR_CHECK.SUCCESS, "연차 신청이 완료됐습니다."
+end
+
+function EmployeeManager.editLeave(name, year, month, day, original_key, edit_key, checkAdminFunc, allowCarry)
+	local data = EmployeeManager.database[name]
+
+	if not data then
+		return ERROR_CHECK.FAILED, "데이터가 없습니다."
+	end
+
+	local check_date = checkDate(year, month, checkAdminFunc)
+
+	if check_date == false then
+		return ERROR_CHECK.FAILED, "지난 날짜는 수정이 불가능합니다. 관리자를 문의해주세요."
+	end
+
+	local isPastCycle, message = lockPastCycleLeave(data, year, month)
+	if isPastCycle then
+		return ERROR_CHECK.FAILED, message
+	end
+
+	if original_key == edit_key then
+		return ERROR_CHECK.INVALID_DATA, "똑같은 연차입니다."
+	end
+
+	local leaveDates = data.leaveDates
+			and data.leaveDates[year]
+			and data.leaveDates[year][month]
+			and data.leaveDates[year][month][day]
+
+	local foundOriginal = false
+	local dayTotal = 0
+	if leaveDates then
+		for _, key in ipairs(leaveDates) do
+			if key == edit_key then
+				return ERROR_CHECK.DATA_EXIST, "해당 날짜에 같은 연차가 존재합니다."
+			end
+			if key == original_key then
+				foundOriginal = true
+			end
+			dayTotal = dayTotal + (LEAVE_AMOUNT[key] or 0)
+		end
+	end
+	if not foundOriginal then
+		return ERROR_CHECK.NOT_FOUND, "수정할 연차 데이터가 없습니다."
+	end
+	if (dayTotal - LEAVE_AMOUNT[original_key] + LEAVE_AMOUNT[edit_key]) > 1 then
+		return ERROR_CHECK.INVALID_DATA, "하루 연차 사용량은 1일을 초과할 수 없습니다."
+	end
+
+	local amountOriginal = LEAVE_AMOUNT[original_key]
+	local amountEdit = LEAVE_AMOUNT[edit_key]
+	local targetCycleYear = getCycleStartYear(data, year, month)
+	local isAdmin = checkAdminFunc and checkAdminFunc() or false
+
+	if currentCycle(name, year, month) then
+		local carry = data.carriedLeave or 0
+		data.usedLeave = data.usedLeave or 0
+		local effectiveLimit = data.maxLeave + carry
+		local newUsed = data.usedLeave - amountOriginal + amountEdit
+
+		if newUsed > effectiveLimit and amountEdit > amountOriginal then
+			if isAdmin then
+				if not allowCarry then
+					local overage = effectiveLimit - newUsed
+					return ERROR_CHECK.CARRY_CONFIRM, string.format("연차 한도를 초과합니다 (잔여: %g일). 이월하시겠습니까?", overage)
+				end
+			else
+				return ERROR_CHECK.MAX_REACHED, "연차 횟수를 초과했습니다."
+			end
+		end
+		data.usedLeave = newUsed
+	elseif targetCycleYear > data.leaveStartYear then
+		local futureCycleUsed = calculateCycleUsedLeave(data, targetCycleYear)
+		local pendingCarry = 0
+		if targetCycleYear == data.leaveStartYear + 1 then
+			local currentRemaining = data.maxLeave + (data.carriedLeave or 0) - (data.usedLeave or 0)
+			pendingCarry = (currentRemaining < 0) and currentRemaining or 0
+		end
+		if (futureCycleUsed - amountOriginal + amountEdit) > (data.maxLeave + pendingCarry) and amountEdit > amountOriginal then
+			return ERROR_CHECK.MAX_REACHED, "연차 횟수를 초과했습니다."
+		end
+	end
+
+	if leaveDates then
+		for i, key in ipairs(leaveDates) do
+			if key == original_key then
+				leaveDates[i] = edit_key
+				break
+			end
+		end
+	end
+
+	local list = EmployeeManager.leaveDateList
+			and EmployeeManager.leaveDateList[year]
+			and EmployeeManager.leaveDateList[year][month]
+			and EmployeeManager.leaveDateList[year][month][day]
+	if list then
+		for _, v in ipairs(list) do
+			if v.name == name and v.key == original_key then
+				v.key = edit_key
+				break
+			end
+		end
+	end
+
+	return ERROR_CHECK.SUCCESS, "연차 수정이 완료됐습니다."
+end
+
+return EmployeeManager
+
+==================== graphics_button.lua ====================
+
+local GraphicsButton = {}
+
+local Button = require("button")
+local ButtonGraphics = require("constants").ButtonGraphics
+
+function GraphicsButton.createButton(x, y, text)
+    local button = Button:new(x, y, 200, 60, text)
+    
+    button:setGraphic(ButtonGraphics.idle, ButtonGraphics.hover, ButtonGraphics.click)
+    return button
+end
+
+return GraphicsButton
+
+==================== main.lua ====================
+
+local SaveManager = require("save_manager")
+local EmployeeManager = require("employee_manager")
+local CalendarManager = require("calendar_manager")
+local UIManager = require("ui_manager")
+
+local SCREEN_SIZE = require("constants").SCREEN_SIZE
+
+local function loadData()
+	local saveData = SaveManager.load("calendar_save_data.json")
+
+	if saveData then
+		EmployeeManager.database = saveData.employees or {}
+		EmployeeManager.leaveDateList = saveData.leaveDates or {}
+		CalendarManager.holidayTable = saveData.holidays or {}
+	else
+		EmployeeManager.database = {}
+		EmployeeManager.leaveDateList = {}
+		CalendarManager.holidayTable = {}
+	end
+end
+
+local function saveData()
+	local Data = {
+		employees = EmployeeManager.database,
+		leaveDates = EmployeeManager.leaveDateList,
+		holidays = CalendarManager.holidayTable
+	}
+	SaveManager.save("calendar_save_data.json", Data)
+end
+
+function love.load()
+	love.keyboard.setKeyRepeat(true)
+	
+	loadData()
+
+	-- get the current system time
+	UIManager.setCurrentDate()
+	local year = UIManager.getCurrentYear()
+	local month = UIManager.getCurrentMonth()
+
+	for k, v in pairs(EmployeeManager.database) do
+		EmployeeManager.checkLeaveStart(k, year, month)
+	end
+
+	UIManager.loadWeekdays()
+	love.window.setMode(SCREEN_SIZE.width, SCREEN_SIZE.height)
+	UIManager.loadCalendar(year, month)
+	love.graphics.setBackgroundColor(1,1,1)
+end
+
+function love.wheelmoved(x, y)
+	UIManager.wheelmoved(x, y)
+end
+
+function love.textedited(text, start, length)
+	UIManager.textedited(text, start, length)
+end
+
+function love.textinput(t)
+	UIManager.textinput(t)
+end
+
+function love.keypressed(key, scancode, isrepeat)
+	UIManager.keypressed(key)
+end
+
+function love.mousepressed(x, y, button, istouch, presses)
+    UIManager.mousePressed(x, y, button, presses)
+end
+
+function love.update(dt)
+	UIManager:update(dt)
+end
+
+function love.draw()
+	
+	UIManager.draw()
+
+end
+
+-- The save file is located in the following directory:
+-- C:\Users\(user)\AppData\Roaming\LOVE\calendar
+function love.quit()
+	saveData()
+
+	return false
+end
+
+
+==================== popup.lua ====================
+
+local UIElement = require("ui_element")
+local Button = require("button")
+
+local popup = setmetatable({}, {__index = UIElement})
+popup.__index = popup
+
+function popup:new(width, height, onClose)
+	local screen_x, screen_y = love.graphics.getDimensions()
+	local x = (screen_x - width) / 2
+	local y = (screen_y - height) / 2
+
+	local instance = UIElement:new(x, y, width, height)
+	setmetatable(instance, popup)
+
+	instance.is_scrollable = false
+	instance.scroll_width = 0
+	instance.scroll_height = 0
+	instance.scroll_window_x = 0
+	instance.scroll_window_y = 0
+
+	if onClose then
+		local closeButton = Button:new(width - 45, 15, 30, 30, "X")
+		closeButton:setOnClick(
+			function()
+					onClose()
+				end
+			)
+		closeButton:setDrawLine()
+		table.insert(instance.children, closeButton)
+	end
+	
+	return instance
+end
+
+function popup:setPositionToClick(x, y, reverse)
+	local screen_w, screen_h = love.graphics.getDimensions()
+	local targetY = reverse and (y - self.height) or y
+	self.x = math.max(0, math.min(x, screen_w - self.width))
+	self.y = math.max(0, math.min(targetY, screen_h - self.height))
+end
+
+function popup:setScrollWindow(width, height)
+	self.scroll_width = width
+	self.scroll_height = height
+	self.scroll_window_x = self.x + ((self.width - self.scroll_width) / 2)
+	self.scroll_window_y = self.y + ((self.height - self.scroll_height) / 2)
+end
+
+function popup:textedited(text, start, length)
+	for _, element in ipairs(self.children) do
+		if element.isActive and element.edit then
+			element:edit(text)
+		end
+	end
+end
+
+function popup:textinput(t)
+	for _, element in ipairs(self.children) do
+		if element.isActive and element.addText then
+			element:addText(t)
+		end
+	end
+end
+
+function popup:keypressed(key)
+	for _, element in ipairs(self.children) do
+		if element.isActive then
+			if key == "backspace" then
+				if element.removeText then
+					element:removeText()
+				end
+			elseif key == "return" or key == "kpenter" then
+				if element.onEnter then
+					element:onEnter()
+				else
+					element.isActive = false
+				end
+			end
+		end
+	end
+end
+
+function popup:customDraw()
+	love.graphics.setColor(1, 1, 1)
+	love.graphics.rectangle("fill", 0, 0, self.width, self.height, 10, 10)
+
+	for _, child in ipairs(self.children) do
+		if child.isStatic then
+			child:draw()
+		end
+	end
+
+	if self.is_scrollable then
+
+		-- setScissor ignores local translations and always require absolute screen coordinates
+		love.graphics.setScissor(
+			self.scroll_window_x, 
+			self.scroll_window_y, 
+			self.scroll_width, 
+			self.scroll_height
+		)
+
+		love.graphics.push()
+		love.graphics.translate(0, self.scrollY or 0)
+
+		for _, child in ipairs(self.children) do
+			if not child.isStatic then
+				child:draw()
+			end
+		end
+
+		love.graphics.pop()
+		love.graphics.setScissor()
+	end
+end
+
+function popup:update(dt, x, y)
+	local x = x - self.x
+	local y = y - self.y
+
+	for _, element in ipairs(self.children) do
+		if element.update then
+			element:update(dt, x, y)
+		end
+	end
+end
+
+function popup:mousePressed(_x, _y, mouseButton, presses)
+	local x = _x - self.x
+	local y = _y - self.y
+
+	local function deactivate(element)
+		element.isActive = false
+		if element.compositeText and element.compositeText ~= "" then
+			element.text = (element.text or "") .. element.compositeText
+			element.compositeText = ""
+		end
+		if element.children then
+			for _, child in ipairs(element.children) do
+				deactivate(child)
+			end
+		end
+	end
+
+	for _, element in ipairs(self.children) do
+		deactivate(element)
+	end
+
+	for i = #self.children, 1, -1 do
+		local element = self.children[i]
+
+		if element.isStatic then
+			if element:mousePressed(x, y, mouseButton, presses) then
+				return true
+			end
+		else
+			local top = self.scroll_window_y - self.y
+			local bottom = top + self.scroll_height
+		
+			if y >= top and y <= bottom then
+				local scroll_y = y - (self.scrollY or 0)
+				if element:mousePressed(x, scroll_y, mouseButton, presses) then
+					return true
+				end
+			end
+		end
+	end
+
+	return false
+end
+
+return popup
+
+==================== popup_manager.lua ====================
+
+local PopupManager = {}
+
+PopupManager.activePopup = {}
+
+local popup = require("popup")
+local Cell = require("cell")
+local Button = require("button")
+local TextInput = require("text_input")
+local GraphicsButton = require("graphics_button")
+local ERROR_CHECK = require("constants").ERROR_CHECK
+
+local CELL_TYPE = require("constants").CELL_TYPE
+local Fonts = require("constants").FONTS
+local FONT_SIZE = require("constants").FONT_SIZE
+
+local LEAVE_NAME = require("constants").LEAVE_NAME
+local LEAVE_ORDER = require("constants").LEAVE_ORDER
+local LEAVE_AMOUNT = require("constants").LEAVE_AMOUNT
+
+local POSITION = require("constants").POSITION
+
+local EmployeeLeaveDataPopup = require("employee_leave_data_popup")
+
+function PopupManager.registerPopup(popup)
+    table.insert(PopupManager.activePopup, popup)
+end
+
+local function closePopup(value)
+    if #PopupManager.activePopup > 0 then
+        table.remove(PopupManager.activePopup)
+        if value then
+            for i = 1, value, 1 do
+                table.remove(PopupManager.activePopup, #PopupManager.activePopup)
+            end
+        end
+    end
+end
+
+local function setInputTitles(popup, x, y, text)
+    local width = 300
+    local height = 70
+    local inputTitle = Button:new(x, y, width, height, text)
+    inputTitle:setTextToLeft()
+    popup:addChild(inputTitle)
+end
+
+local function editEmployeePopup(name, EmployeeManager, func)
+    local newPopup = popup:new(800, 600, closePopup)
+    local x = 50
+    local y = 70
+    setInputTitles(newPopup, x, y,     "총 연차 횟수")
+    setInputTitles(newPopup, x, y * 2, "연차 시작 월")
+    setInputTitles(newPopup, x, y * 3, "직책")
+    local maxLeaveInput = TextInput:new(x + 300, y, 300, y)
+    newPopup:addChild(maxLeaveInput)
+    local startMonthInput = TextInput:new(x + 300, y * 2, 300, y)
+    newPopup:addChild(startMonthInput)
+    local positionInput = TextInput:new(x + 300, y * 3, 300, y)
+    newPopup:addChild(positionInput)
+
+    local confirm = GraphicsButton.createButton(x + 100, y * 6 + 40, "확인")
+    newPopup:addChild(confirm)
+    confirm:setOnClick(
+        function()
+            local data = EmployeeManager.database[name]
+            local employmentYear = data.employmentYear
+            local startYear = data.leaveStartYear
+            local maxLeave_text = maxLeaveInput:returnText()
+            local startMonth_text = startMonthInput:returnText()
+            local position_text = positionInput:returnText()
+            
+            local maxLeave = data.maxLeave
+            if maxLeave_text and maxLeave_text:match("%S") then maxLeave = tonumber(maxLeave_text) end
+
+            local startMonth = data.leaveStartMonth
+            if startMonth_text and startMonth_text:match("%S") then startMonth = tonumber(startMonth_text) end
+
+            local position = data.position
+            if position_text and position_text:match("%S") then position = position_text end
+
+            local error_check, validity = 
+                EmployeeManager.editEmployee(name, employmentYear, maxLeave, startYear, startMonth, position)
+
+            if error_check == ERROR_CHECK.SUCCESS then closePopup() func() end
+
+            PopupManager.message_popup(validity)
+
+        end
+    )
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+local function rightClickPopup(edit_func, delete_func)
+    local newPopup = popup:new(100, 100)
+    local x, y = love.mouse.getPosition()
+    newPopup:setPositionToClick(x, y)
+
+    x = 0
+    y = 10
+    local width = 100
+    local height = 40
+
+    local editButton = Button:new(x, y, width, height, "수정")
+    editButton:setOnClick(function () edit_func() end)
+    local deleteButton = Button:new(x, y + height, width, height, "삭제")
+    deleteButton:setOnClick(function () delete_func() end)
+    newPopup:addChild(editButton)
+    newPopup:addChild(deleteButton)
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+local function smallSelectionPopup(start, selections, type, onSelect)
+    local newPopup = popup:new(200, 300)
+    local x, y = love.mouse.getPosition()
+    newPopup:setPositionToClick(x, y)
+    newPopup.is_scrollable = true
+    newPopup:setScrollWindow(200, 250)
+
+    x = 30
+    y = 25
+    local width = 140
+    local height = 40
+
+    newPopup.itemStride = height
+
+    local concat = ""
+    if type == CELL_TYPE.MONTH then
+        concat = "월"
+    end
+
+    if type == CELL_TYPE.YEAR or type == CELL_TYPE.MONTH then
+        for i = 1, selections do
+            local number = start + i - 1
+            local button = Button:new(x, y + (height * (i - 1)), width, height, tostring(number) .. concat)
+            button.isStatic = false
+            button.textToLeft = true
+
+            button:setOnClick(
+                function ()
+                    if onSelect then
+                        onSelect(number)
+                    end
+                    closePopup()
+                end
+            )
+
+            newPopup:addChild(button)
+        end
+    end
+
+    if type == CELL_TYPE.LEAVE_SELECTION then
+        for i = 1, #LEAVE_ORDER, 1 do
+            local leaveName = LEAVE_NAME[LEAVE_ORDER[i]]
+            local button = Button:new(x, y + (height * (i - 1)), width, height, leaveName)
+            button.isStatic = false
+            button.textToLeft = true
+
+            button:setOnClick(
+                function ()
+                    if onSelect then
+                        onSelect(LEAVE_ORDER[i])
+                    end
+                end
+            )
+
+            newPopup:addChild(button)
+        end
+    end
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+local function loopThroughPosition(EmployeeManager, value)
+    local arr = {}
+    for k, v in pairs(EmployeeManager.database) do
+        if v.position == value then
+            table.insert(arr, k)
+        end
+    end
+    return arr
+end
+
+local function orderEmployeeByPosition(EmployeeManager)
+    local arr = {}
+
+    for i = 1, #POSITION, 1 do
+        local key = loopThroughPosition(EmployeeManager, POSITION[i])
+        if #key > 0 then
+            table.sort(key, function (a, b)
+                local dataA = EmployeeManager.database[a]
+                local dataB = EmployeeManager.database[b]
+
+                if dataA.employmentYear ~= dataB.employmentYear then
+                    return dataA.employmentYear < dataB.employmentYear
+                end
+                
+                return a < b
+            end)
+            table.insert(arr, key) 
+        end
+    end
+
+    local function flattenArray(arr)
+        local flat = {}
+        for _, list in ipairs(arr) do
+            for _, value in ipairs(list) do
+                flat[#flat + 1] = value
+            end
+        end
+        return flat
+    end
+
+    return flattenArray(arr)
+end
+
+local function openApplyLeavePopup(year, month, day, EmployeeManager, func, checkAdmin)
+    local applyLeavePopup = popup:new(600, 400)
+
+    -- NEED TO IMPLEMENT POPUP FOR EMPLOYEE'S APPLYING LEAVE
+    applyLeavePopup.is_scrollable = true
+    applyLeavePopup:setScrollWindow(600, 400)
+
+    local x = 50
+    local y = 0
+    local width = 300
+    local height = 50
+
+    applyLeavePopup.itemStride = height
+
+    local sortedNames = orderEmployeeByPosition(EmployeeManager)
+
+    for i, name in ipairs(sortedNames) do
+        local employee = Button:new(x, y + (height * (i - 1)), width, height, name)
+        employee.isStatic = false
+        employee:setOnClick(
+            function ()
+                smallSelectionPopup(1, 1, CELL_TYPE.LEAVE_SELECTION, function (amount)
+                    local error, message = EmployeeManager.useLeave(name, year, month, day, amount, checkAdmin)
+                    if error == ERROR_CHECK.SUCCESS then 
+                        closePopup(2) 
+                        func() 
+                        PopupManager.message_popup(message)
+                    elseif error == ERROR_CHECK.CARRY_CONFIRM then
+                        PopupManager.message_popup(message, function ()
+                            local confirmError, confirmMessage = 
+                                EmployeeManager.useLeave(name, year, month, day, amount, checkAdmin, true)
+                            if confirmError == ERROR_CHECK.SUCCESS then
+                                closePopup(2)
+                                func()
+                            end
+                            PopupManager.message_popup(confirmMessage)
+                        end)
+                    else
+                        PopupManager.message_popup(message)
+                    end
+                end)
+            end
+        )
+        applyLeavePopup:addChild(employee)
+    end
+
+    table.insert(PopupManager.activePopup, applyLeavePopup)
+end
+
+local function editCancelLeave(name, year, month, day, amount_key, EmployeeManager, func, checkAdmin)
+    rightClickPopup(
+        function ()
+            -- edit leave function
+            smallSelectionPopup(1, 1, CELL_TYPE.LEAVE_SELECTION,
+                function (amountEdit)
+                    local error, message = 
+                        EmployeeManager.editLeave(name, year, month, day, amount_key, amountEdit, checkAdmin)
+                    if error == ERROR_CHECK.SUCCESS then
+                        closePopup(2)
+                        func()
+                        PopupManager.message_popup(message)
+                    elseif error == ERROR_CHECK.CARRY_CONFIRM then
+                        PopupManager.message_popup(message, function ()
+                            local confirmError, confirmMessage = 
+                                EmployeeManager.editLeave(name, year, month, day, amount_key, amountEdit, checkAdmin, true)
+                            if confirmError == ERROR_CHECK.SUCCESS then
+                                closePopup(2)
+                                func()
+                            end
+                            PopupManager.message_popup(confirmMessage)
+                        end)
+                    else
+                        PopupManager.message_popup(message)
+                    end
+                end
+            )
+        end,
+        function ()
+            -- delete leave function
+            local error, message = 
+                EmployeeManager.cancelLeave(name, year, month, day, amount_key, checkAdmin)
+            if error == ERROR_CHECK.SUCCESS then closePopup(1) func() end
+            PopupManager.message_popup(message)
+        end
+    )
+end
+
+function PopupManager.setCellPopup(cell, width, height, year, month, day, isHoliday, employeeList, 
+    EmployeeManager, func, checkAdmin, calculateUpToDateLeaves)
+    cell:setOnClick(
+        function()
+            if cell.type == CELL_TYPE.YEAR or cell.type == CELL_TYPE.MONTH then return end
+            if isHoliday then return end
+
+            local popupCell = popup:new(width, height, closePopup)
+            
+            local date = string.format("%02d/%02d/%02d", year, month, day)
+            local setDate = Button:new(0, 0, 200, 50, date)
+
+            popupCell:addChild(setDate)
+
+            if employeeList then
+                local x = 20
+                local y = 50
+                local height = 30
+
+                for i = #employeeList, 1, -1 do
+                    local listItem = employeeList[i]
+                    local employeeName = listItem.name
+                    local leaveType = listItem.key
+
+                    local index = 1
+                    local empData = EmployeeManager.database[employeeName]
+                    local leaveLimit = empData
+                        and empData.leaveDates
+                        and empData.leaveDates[year]
+                        and empData.leaveDates[year][month]
+                        and empData.leaveDates[year][month][day]
+                    if leaveLimit then
+                        for j, key in ipairs(leaveLimit) do
+                            if key == leaveType then
+                                index = j
+                                break
+                            end
+                        end
+                    end
+
+                    local leaveName = LEAVE_NAME[leaveType]
+                    local usedLeave, isCarried = calculateUpToDateLeaves(employeeName, year, month, day, index)
+                    local concat = employeeName .. " (" .. leaveName .. ") " .. usedLeave
+                    local employee = Button:new(x, y + ((i - 1) * height), width - 40, height, concat)
+                    employee:setTextToLeft()
+                    employee.font_size = FONT_SIZE.small_medium
+                    employee.isStatic = false
+                    if isCarried then
+                        employee:setFontColor("RED")
+                    end
+                    employee:setOnRightClick(
+                        function ()
+                            editCancelLeave(employeeName, year, month, day, leaveType, EmployeeManager, func, checkAdmin)
+                        end
+                    )
+                    popupCell:addChild(employee)
+                end
+            end
+            
+            local applyLeaveButton = Button:new(20, height - 50, 120, 40, "연차신청")
+            applyLeaveButton:setOnClick(
+                function()
+                    openApplyLeavePopup(year, month, day, EmployeeManager, func, checkAdmin)
+                end
+            )
+            applyLeaveButton:setDrawLine()
+            popupCell:addChild(applyLeaveButton)
+
+            popupCell:setScrollWindow(width - 20, height - 100)
+            popupCell.itemStride = 30
+            popupCell.is_scrollable = true
+
+            PopupManager.registerPopup(popupCell)
+        end
+    )
+end
+
+function PopupManager.setYearPopup(cell, year, onSelect)
+    cell:setOnClick(
+        function ()
+            smallSelectionPopup(2018, year - 2018 + 1, cell.type, onSelect)
+        end
+    )
+end
+
+function PopupManager.setMonthPopup(cell, onSelect)
+    cell:setOnClick(
+        function ()
+            smallSelectionPopup(1, 12, cell.type, onSelect)
+        end
+    )
+end
+
+function PopupManager.addEmployee(EmployeeManager, func)
+    local newPopup = popup:new(800, 600, closePopup)
+    local x = 50
+    local y = 70
+    setInputTitles(newPopup, x, y,     "이름")
+    setInputTitles(newPopup, x, y * 2, "입사 연도")
+    setInputTitles(newPopup, x, y * 3, "총 연차 횟수")
+    setInputTitles(newPopup, x, y * 4, "연차 시작 연도")
+    setInputTitles(newPopup, x, y * 5, "연차 시작 월")
+    setInputTitles(newPopup, x, y * 6, "직책")
+    local nameInput = TextInput:new(x + 300, y, 300, y)
+    newPopup:addChild(nameInput)
+    local employmentYearInput = TextInput:new(x + 300, y * 2, 300, y)
+    newPopup:addChild(employmentYearInput)
+    local maxLeaveInput = TextInput:new(x + 300, y * 3, 300, y)
+    newPopup:addChild(maxLeaveInput)
+    local startYearInput = TextInput:new(x + 300, y * 4, 300, y)
+    newPopup:addChild(startYearInput)
+    local startMonthInput = TextInput:new(x + 300, y * 5, 300, y)
+    newPopup:addChild(startMonthInput)
+    local positionInput = TextInput:new(x + 300, y *6, 300, y)
+    newPopup:addChild(positionInput)
+
+    local confirm = GraphicsButton.createButton(x + 100, y * 7 + 30, "확인")
+    newPopup:addChild(confirm)
+    confirm:setOnClick(
+        function()
+            local name = nameInput:returnText()
+            local employmentYear = tonumber(employmentYearInput:returnText())
+            local maxLeave = tonumber(maxLeaveInput:returnText())
+            local startYear = tonumber(startYearInput:returnText())
+            local startMonth = tonumber(startMonthInput:returnText())
+
+            local position = "사원"
+
+            local position_text = positionInput:returnText()
+            if position_text and position_text:match("%S") then
+                position = position_text
+            end
+
+            local error_check, validity = 
+                EmployeeManager.addEmployee(name, employmentYear, maxLeave, startYear, startMonth, position)
+
+            if error_check == ERROR_CHECK.SUCCESS then closePopup() func() end
+            PopupManager.message_popup(validity)
+        end
+    )
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+function PopupManager.showEmployee(EmployeeManager, calendarChanged, setYearMonth)
+    local newPopup = popup:new(230, 500)
+    newPopup.is_scrollable = true
+    local x, y = love.mouse.getPosition()
+    local reverse = true
+    newPopup:setPositionToClick(x, y, reverse)
+    newPopup:setScrollWindow(220, 450)
+
+    x = 15
+    y = 25
+    local width = 200
+    local height = 50
+
+    newPopup.itemStride = height
+
+    local sortedNames = orderEmployeeByPosition(EmployeeManager)
+
+    for i, name in ipairs(sortedNames) do
+        local employee = Button:new(x, y + (height * (i - 1)), width, height, name)
+        employee:setTextToLeft()
+        employee.isStatic = false
+        employee:setOnRightClick(
+            function ()
+                rightClickPopup( 
+                    function ()
+                        closePopup(1)
+                        editEmployeePopup(name, EmployeeManager, calendarChanged)
+                    end,
+                    function ()
+                        PopupManager.message_popup("삭제하시겠습니까?",
+                            function ()
+                                closePopup(1)
+                                local error, message = EmployeeManager.deleteEmployee(name)
+                                PopupManager.message_popup(message)
+                                calendarChanged()
+                            end
+                        )
+                    end
+                )
+            end
+        )
+        employee:setOnDoubleClick(
+            function ()
+                closePopup()
+                EmployeeLeaveDataPopup.employee(EmployeeManager, PopupManager, name, setYearMonth, closePopup)
+            end
+        )
+        newPopup:addChild(employee)
+    end
+
+    table.insert(PopupManager.activePopup, newPopup)
+end
+
+function PopupManager.showAllEmployee(EmployeeManager, setYearMonth)
+    EmployeeLeaveDataPopup.allEmployees(EmployeeManager, PopupManager, setYearMonth, closePopup, orderEmployeeByPosition)
+end
+
+function PopupManager.message_popup(text, func)
+    local width = Fonts.medium:getWidth(text)
+    local height = Fonts.medium:getHeight()
+    local popupWidth = width < 400 and 500 or width * 1.25
+    local newPopup = popup:new(popupWidth, 200, closePopup)
+    local x = (popupWidth - width) / 2
+    local y = (200 - height) / 2
+
+    if func then
+        y = y - 20
+    end
+
+    local textMessage = Button:new(x, y, width, height, text)
+    newPopup:addChild(textMessage)
+
+    if func then
+        local buttonWidth = 100
+        local buttonHeight = 40
+        local y = newPopup.height - buttonHeight - 10
+        
+        local confirm = Button:new(10, y, buttonWidth, buttonHeight, "예")
+        confirm:setOnClick(
+            function ()
+                closePopup()
+                if func then func() end
+            end
+        )
+        local cancel = Button:new(newPopup.width - buttonWidth - 10, y, buttonWidth, buttonHeight, "아니요")
+        cancel:setOnClick(
+            function ()
+                closePopup()
+            end
+        )
+        newPopup:addChild(confirm)
+        newPopup:addChild(cancel)
+    end
+
+    PopupManager.registerPopup(newPopup)
+    return newPopup
+end
+
+return PopupManager
+
+==================== save_manager.lua ====================
+
+local SaveManager = {}
+local json = require("json")
+
+local function changeToNumbers(t)
+    local table = {}
+    for k, v in pairs(t) do
+        local key = tonumber(k) or k
+        local value = type(v) == "table" and changeToNumbers(v) or v
+
+        table[key] = value
+    end
+    return table
+end
+
+local function changeToString(t)
+    local table = {}
+    for k, v in pairs(t) do
+        local key = tostring(k) or k
+        local value = type(v) == "table" and changeToString(v) or v
+
+        table[key] = value
+    end
+    return table
+end
+
+function SaveManager.save(fileName, rawData)
+    local contents = changeToString(rawData)
+    local encodeData = json.encode(contents)
+    love.filesystem.write(fileName, encodeData)
+end
+
+function SaveManager.load(fileName)
+    if love.filesystem.getInfo(fileName) then
+        local contents = love.filesystem.read(fileName)
+        if not contents or contents == "" then return nil end
+        local ok, decodeData = pcall(json.decode, contents)
+        if ok and type(decodeData) == "table" then
+            return changeToNumbers(decodeData)
+        end
+    end
+
+    return nil
+end
+
+return SaveManager
+
+==================== text_input.lua ====================
+
+local UIElement = require("ui_element")
+local utf8 = require("utf8")
+
+local TextInput = setmetatable({}, {__index = UIElement})
+TextInput.__index = TextInput
+
+function TextInput:new(x, y, width, height)
+    local instance = UIElement:new(x, y, width, height)
+    setmetatable(instance, self)
+
+    instance.text = ""
+    instance.compositeText = ""
+    instance.placeholder = "입력..."
+    instance.isActive = false
+
+    instance.cursorTimer = 0
+    instance.showCursor = true
+
+    instance.entered = nil
+
+    return instance
+end
+
+function TextInput:changePlaceHolder (text)
+    self.placeholder = text
+end
+
+function TextInput:update(dt)
+    if self.isActive then
+        self.cursorTimer = self.cursorTimer + dt
+        if self.cursorTimer > 0.5 then
+            self.showCursor = not self.showCursor
+            self.cursorTimer = 0
+        end
+    else
+        self.showCursor = false
+    end
+end
+
+function TextInput:activate()
+    self.isActive = true
+end
+
+function TextInput:edit(text)
+    if self.isActive then
+        self.compositeText = text
+    end
+end
+
+function TextInput:addText(t)
+    if self.isActive then
+        self.text = self.text .. t
+        self.compositeText = ""
+    end
+end
+
+function TextInput:removeText()
+    if self.isActive and self.compositeText == "" and string.len(self.text) > 0 then
+        local byteoffset = utf8.offset(self.text, -1)
+        if byteoffset then
+            self.text = string.sub(self.text, 1, byteoffset - 1)
+        end
+    end
+end
+
+function TextInput:returnText()
+    return self.text .. self.compositeText
+end
+
+function TextInput:onClick()
+    self.isActive = true
+end
+
+function TextInput:setOnEnter(callback)
+    self.entered = callback
+end
+
+function TextInput:onEnter()
+    if self.compositeText ~= "" then
+        self.text = self.text .. self.compositeText
+        self.compositeText = ""
+    end
+    if self.entered then
+        self.entered()
+    else
+        self.isActive = false
+    end
+end
+
+function TextInput:customDraw()
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.rectangle("fill", 0, 0, self.width, self.height)
+
+    if self.isActive then
+        love.graphics.setColor(0.2, 0.6, 1)
+    else
+        love.graphics.setColor(0.5, 0.5, 0.5)
+    end
+    love.graphics.rectangle("line", 0, 0, self.width, self.height)
+
+    love.graphics.setColor(0, 0, 0)
+    
+    local displayText = self.text
+    if self.isActive then
+        displayText = self.text .. self.compositeText
+    end
+
+    if displayText =="" and not self.isActive then
+        love.graphics.setColor(0.6, 0.6, 0.6)
+        displayText = self.placeholder
+    end
+
+    love.graphics.setFont(self.Fonts.medium)
+    love.graphics.print(displayText, 10, self.height / 2 - 15)
+
+    if self.showCursor then
+        love.graphics.setColor(0, 0, 0)
+        local textWidth = love.graphics.getFont():getWidth(displayText)
+        love.graphics.line(10 + textWidth + 2, 15, 10 + textWidth + 2, self.height - 15)
+    end
+end
+
+return TextInput
+
+==================== ui_element.lua ====================
+
+local UIElement = {}
+UIElement.__index = UIElement
+
+local Constants = require("constants")
+
+function UIElement:new(x, y, width, height)
+    local instance = {
+        x = x or 0,
+        y = y or 0,
+        width = width or 0,
+        height = height or 0,
+        children = {}       --this is where the actual contents are saved to show on the calendar
+    }
+    setmetatable(instance, self)
+
+    instance.Fonts = Constants.FONTS
+    instance.FONT_COLOR = Constants.FONT_COLOR
+    instance.fontColor = {0, 0, 0}
+    instance.callback = nil
+    instance.doubleClick = nil
+    instance.rightClick = nil
+
+    instance.isStatic = true
+
+    return instance
+end
+
+function UIElement:addChild(element)
+    table.insert(self.children, element)
+end
+
+function UIElement:setOnClick(callback)
+    self.callback = callback
+end
+
+function UIElement:setOnDoubleClick(callback)
+    self.doubleClick = callback
+end
+
+function UIElement:setOnRightClick(callback)
+    self.rightClick = callback
+end
+
+function UIElement:isClicked(x, y)
+    if x >= self.x and x <= (self.x + self.width) and
+        y >= self.y and y <= (self.y + self.height) then
+            return true
+    end
+
+    return false
+end
+
+function UIElement:onClick()
+    if self.callback then
+        self.callback()
+    end
+end
+
+function UIElement:onRightClick()
+    if self.rightClick then
+        self.rightClick()
+    end
+end
+
+function UIElement:onDoubleClick()
+    if self.doubleClick then
+        self.doubleClick()
+    end
+end
+
+function UIElement:mousePressed(_x, _y, mouseButton, presses)
+    if not self:isClicked(_x, _y) then return false end
+    
+	local x = _x - self.x
+	local y = _y - self.y
+
+    for i = #self.children, 1, -1 do
+        local element = self.children[i]
+        if element:mousePressed(x, y, mouseButton, presses) then
+            return true
+        end
+    end
+
+    self.isActive = true
+    
+    if presses > 1 and mouseButton == 1 and self.doubleClick then
+        self:onDoubleClick()
+    elseif mouseButton == 1 and self.callback then
+        self:onClick()
+    elseif mouseButton == 2 and self.rightClick then
+        self:onRightClick()
+    end
+
+	return true
+end
+
+function UIElement:setFontColor(color)
+    if color == self.FONT_COLOR.RED then
+        self.fontColor = {1, 0, 0}
+    elseif color == self.FONT_COLOR.BLUE then
+        self.fontColor = {0, 0, 1}
+    elseif color == self.FONT_COLOR.WHITE then
+        self.fontColor = {1, 1, 1}
+    else
+        self.fontColor = {0, 0, 0}
+    end
+end
+
+function UIElement:draw()
+    love.graphics.push()
+    love.graphics.translate(self.x, self.y)
+
+    love.graphics.setColor(self.fontColor[1], self.fontColor[2], self.fontColor[3])
+
+    if self.customDraw then
+        self:customDraw()
+    end
+
+    love.graphics.pop()
+end
+
+return UIElement
+
+==================== ui_manager.lua ====================
+
+local UIManager = {
+    elements = {},
+    headers = {},
+    currentCalendar = {},
+    weekDays = {}
+}
+
+local Button = require("button")
+local GraphicsButton = require("graphics_button")
+
+local CalendarManager = require("calendar_manager")
+local EmployeeManager = require("employee_manager")
+local PopupManager = require("popup_manager")
+
+local Cell = require("cell")
+local CELL_COUNT = require("constants").CELL_COUNT
+local CELL_TYPE = require("constants").CELL_TYPE
+local CELL_SIZE = require("constants").CELL_SIZE
+local week = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"}
+
+local SCREEN_SIZE = require("constants").SCREEN_SIZE
+local MARGIN = require("constants").MARGIN
+
+local Fonts = require("constants").FONTS
+local FONT_SIZE = require("constants").FONT_SIZE
+
+local LEAVE_NAME = require("constants").LEAVE_NAME
+local LEAVE_AMOUNT = require("constants").LEAVE_AMOUNT
+
+local initial_year
+local currentYear
+local currentMonth
+local previousMonth
+local nextMonth
+
+local calendar_changed = false
+local admin_mode = false
+
+local function checkAdmin()
+    return admin_mode
+end
+
+local function calendarChanged()
+    calendar_changed = true
+end
+
+local function setCurrentYear(year)
+    currentYear = year
+    initial_year = year
+end
+
+local function setCurrentMonth(month)
+    currentMonth = month
+end
+
+local function setYearMonth(year, month)
+    currentYear = year
+    currentMonth = month
+    calendar_changed = true
+end
+
+function UIManager.getInitialYear()
+    return initial_year
+end
+
+function UIManager.getCurrentYear()
+    return currentYear
+end
+
+function UIManager.getCurrentMonth()
+    return currentMonth
+end
+
+function UIManager.setCurrentDate()
+	local currentDate = os.date("*t")
+	setCurrentYear(currentDate.year)
+	setCurrentMonth(currentDate.month)
+end
+
+function UIManager:update(dt)
+    local x, y = love.mouse.getPosition()
+	if calendar_changed then
+		UIManager.loadCalendar(currentYear, currentMonth)
+		calendar_changed = false
+	end
+    if #PopupManager.activePopup > 0 then 
+        local popup = PopupManager.activePopup[#PopupManager.activePopup]
+        if popup.update then
+            popup:update(dt, x, y)
+        end
+        return 
+    end
+
+    for i=1, #UIManager.elements do
+        local element = UIManager.elements[i]
+        if element.update then
+            element:update(dt)
+        end
+    end
+end
+
+function UIManager.checkActivePopup()
+    return #PopupManager.activePopup > 0
+end
+
+function UIManager.textedited(text, start, length)
+    if #PopupManager.activePopup == 0 then return end
+
+    local popup = PopupManager.activePopup[#PopupManager.activePopup]
+    if popup.textedited then
+        popup:textedited(text, start, length)
+    end
+  
+end
+
+function UIManager.textinput(t)
+    if #PopupManager.activePopup == 0 then return end
+    
+    local popup = PopupManager.activePopup[#PopupManager.activePopup]
+    if popup.textinput then
+        popup:textinput(t)
+    end
+    
+end
+
+function UIManager.keypressed(key)
+    if #PopupManager.activePopup > 0 then 
+        if key == "escape" or key == "f12" then
+            table.remove(PopupManager.activePopup)
+            return
+        end
+        local popup = PopupManager.activePopup[#PopupManager.activePopup]
+        popup:keypressed(key)
+
+        return 
+    else
+        if key == "up" then
+            if currentMonth == 1 then
+                currentMonth = 12
+                currentYear = currentYear - 1
+                CalendarManager.createYearTree(currentYear - 1)
+                CalendarManager.destroyYearTree(currentYear + 2)
+            else
+                currentMonth = currentMonth - 1
+            end
+            calendar_changed = true
+        elseif key == "down" then
+            if currentMonth == 12 then
+                currentMonth = 1
+                currentYear = currentYear + 1
+                CalendarManager.createYearTree(currentYear + 1)
+                CalendarManager.destroyYearTree(currentYear - 2)
+            else
+                currentMonth = currentMonth + 1
+            end
+            calendar_changed = true
+        elseif key == "f12" then
+            admin_mode = not admin_mode
+            calendar_changed = true
+            if admin_mode == false then
+                PopupManager.message_popup("관리자 모드가 해제됐습니다.")
+            else
+                PopupManager.message_popup("관리자 모드가 활성화됐습니다.")
+            end
+        end
+    end
+
+end
+
+local function scrolling(popup, x, y)
+    popup.scrollY = popup.scrollY or 0
+
+    local scrollSpeed = 40
+    popup.scrollY = popup.scrollY + (y * scrollSpeed)
+
+    local totalListHeight = popup.contentHeight
+    if not totalListHeight then
+        local scrollableCount = 0
+        for _, child in ipairs(popup.children) do
+            if not child.isStatic then
+                scrollableCount = scrollableCount + 1
+            end
+        end
+        totalListHeight = scrollableCount * (popup.itemStride or 0)
+    end
+
+    local listWindowHeight = popup.scroll_height
+
+    local maxScroll = math.min(0, listWindowHeight - totalListHeight)
+
+    if popup.scrollY > 0 then
+        popup.scrollY = 0
+    elseif popup.scrollY < maxScroll then
+        popup.scrollY = maxScroll
+    end
+end
+
+function UIManager.wheelmoved(x, y)
+    if #PopupManager.activePopup == 0 then
+        if y == 0 then return end
+        y = (y > 0 and 1) or (y < 0 and -1) or 0
+        if currentMonth == 1 and y > 0 then
+            currentMonth = 12
+            currentYear = currentYear - 1
+            CalendarManager.createYearTree(currentYear - 1)
+            CalendarManager.destroyYearTree(currentYear + 2)
+        elseif currentMonth == 12 and y < 0 then
+            currentMonth = 1
+            currentYear = currentYear + 1
+            CalendarManager.createYearTree(currentYear + 1)
+            CalendarManager.destroyYearTree(currentYear - 2)
+        else
+            currentMonth = currentMonth + (-y)
+        end
+        calendar_changed = true
+        return
+    end
+    local popup = PopupManager.activePopup[#PopupManager.activePopup]
+    if popup.is_scrollable then
+        scrolling(popup, x, y)
+    end
+end
+
+local function applyClick(element, x, y, click)
+    if element:isClicked(x, y) then
+        if click == 1 and element.onClick then
+            element:onClick()
+        elseif click == 2 and element.rightClick then
+            element:rightClick()
+        end
+        return true
+    end
+    return false
+end
+
+function UIManager.mousePressed(x, y, mouseButton, presses)
+    if #PopupManager.activePopup > 0 then
+        local topIndex = #PopupManager.activePopup
+        local topPopup = PopupManager.activePopup[topIndex]
+
+        if not topPopup:isClicked(x, y) then
+            table.remove(PopupManager.activePopup, topIndex)
+            return true
+        end
+
+        if topPopup.mousePressed then
+            topPopup:mousePressed(x, y, mouseButton, presses)
+        end
+
+        return true
+    end
+
+    for i = #UIManager.elements, 1, -1 do
+        if applyClick(UIManager.elements[i], x, y, mouseButton) then
+            return true
+        end
+    end
+    for i = 1, #UIManager.headers do
+        if applyClick(UIManager.headers[i], x, y, mouseButton) then
+            return true
+        end
+    end
+    for i = 1, #UIManager.currentCalendar do
+        if applyClick(UIManager.currentCalendar[i], x, y, mouseButton) then
+            return true
+        end
+    end
+    
+    return false
+end
+
+local function deleteCalendar()
+    UIManager.elements = {}
+    UIManager.headers = {}
+    UIManager.currentCalendar = {}
+end
+
+local function calculatePos(type, index)
+    local x, y
+    if type == CELL_TYPE.YEAR then
+        x = MARGIN.x
+        y = MARGIN.y
+    end
+    if type == CELL_TYPE.MONTH then
+        x = MARGIN.x + CELL_SIZE.YEAR.width
+        y = MARGIN.y
+    end
+    if type == CELL_TYPE.DAY then
+        local offset = index - 1
+        x = MARGIN.x + ((offset % 7) * CELL_SIZE.DAY.width)
+        y = MARGIN.y + CELL_SIZE.YEAR.height + CELL_SIZE.WEEKDAY.height
+            + (math.floor(offset / 7) * CELL_SIZE.DAY.height)
+    end
+    if type == CELL_TYPE.WEEKDAY then
+        x = MARGIN.x + (((index - 1) % 7) * CELL_SIZE.WEEKDAY.width)
+        y = MARGIN.y + CELL_SIZE.YEAR.height
+    end
+
+    return x, y
+end
+
+function UIManager.loadWeekdays()
+    local x, y
+    
+	for i=1, #week do
+        x, y = calculatePos(CELL_TYPE.WEEKDAY, i)
+		local weekCell = Cell:new(x, y, CELL_SIZE.WEEKDAY.width, CELL_SIZE.WEEKDAY.height, CELL_TYPE.WEEKDAY, i)
+        table.insert(UIManager.weekDays, weekCell)
+	end
+end
+
+local function calculateUpToDateLeaves(name, _year, _month, _day, index)
+    local employee = EmployeeManager.database[name]
+    if not employee or not employee.leaveDates then return 0, false end
+
+    local data = employee.leaveDates
+    local usedLeave = 0
+
+    local activeStartMonth = employee.leaveStartMonth
+    local cycleYear = (_month < activeStartMonth) and (_year - 1) or _year
+
+    local cycleMaxLeave = employee.maxLeave
+    local cycleCarriedLeave = employee.carriedLeave or 0
+
+    if cycleYear < employee.leaveStartYear then
+        local past = employee.pastLeaveData and employee.pastLeaveData[cycleYear]
+        if past then
+            activeStartMonth = past.leaveStartMonth or activeStartMonth
+            cycleYear = (_month < activeStartMonth) and (_year - 1) or _year
+            past = (employee.pastLeaveData and employee.pastLeaveData[cycleYear]) or past
+            cycleMaxLeave = past.maxLeave or employee.maxLeave
+            cycleCarriedLeave = past.carriedLeave or 0
+        else
+            cycleCarriedLeave = 0
+        end
+    elseif cycleYear > employee.leaveStartYear then
+        if cycleYear == employee.leaveStartYear + 1 then
+            local currentRemaining = employee.maxLeave + (employee.carriedLeave or 0) - (employee.usedLeave or 0)
+            cycleCarriedLeave = (currentRemaining < 0) and currentRemaining or 0
+        else
+            cycleCarriedLeave = 0
+        end
+    end
+
+    local function addLeaves(leaveData, limitIndex)
+        local amount = 0
+        if leaveData then
+            for i, leaveName in ipairs(leaveData) do
+                amount = amount + LEAVE_AMOUNT[leaveName]
+                if limitIndex and i == limitIndex then break end
+            end
+        end
+        return amount
+    end
+
+    if data[cycleYear] then
+        local endMonth = (cycleYear == _year) and _month or 12
+        for month = activeStartMonth, endMonth, 1 do
+            if data[cycleYear][month] then
+                for day = 1, 31, 1 do
+                    if data[cycleYear][month][day] then
+                        local limit = (cycleYear == _year and month == _month and day == _day) and index or nil
+                        usedLeave = usedLeave + addLeaves(data[cycleYear][month][day], limit)
+                    end
+                    if cycleYear == _year and month == _month and day == _day then break end
+                end
+            end
+        end
+    end
+
+    if cycleYear < _year and data[_year] then
+        for month = 1, _month, 1 do
+            if data[_year][month] then
+                for day = 1, 31, 1 do
+                    if data[_year][month][day] then
+                        local limit = (month == _month and day == _day) and index or nil
+                        usedLeave = usedLeave + addLeaves(data[_year][month][day], limit)
+                    end
+                    if month == _month and day == _day then break end
+                end
+            end
+        end
+    end
+
+    local effectiveLimit = cycleMaxLeave + cycleCarriedLeave
+    local isCarried = usedLeave > effectiveLimit
+    local displayAmount = isCarried and (effectiveLimit - usedLeave) or usedLeave
+
+    return displayAmount, isCarried
+end
+
+local function cellEmployeeLeaveList(cell, year, month, day)
+    if EmployeeManager.leaveDateList == nil then return end
+    if EmployeeManager.leaveDateList[year] == nil then return end
+    if EmployeeManager.leaveDateList[year][month] == nil then return end
+    if EmployeeManager.leaveDateList[year][month][day] == nil then return end
+
+    local list = EmployeeManager.leaveDateList[year][month][day]
+
+    local x = 0
+    local y = 25
+    local width = 160
+    local height = 20
+
+    for i = 1, #list, 1 do
+        local listItem = list[i]
+        local employeeName = listItem.name
+        local leaveType = listItem.key
+
+        local index = 1
+        local empData = EmployeeManager.database[employeeName]
+        local leaveLimit = empData
+            and empData.leaveDates
+            and empData.leaveDates[year]
+            and empData.leaveDates[year][month]
+            and empData.leaveDates[year][month][day]
+        if leaveLimit then
+            for j, key in ipairs(leaveLimit) do
+                if key == leaveType then
+                    index = j
+                    break
+                end
+            end
+        end
+        
+        local leaveName = LEAVE_NAME[leaveType]
+        local usedLeave, isCarried = calculateUpToDateLeaves(employeeName, year, month, day, index)
+        local concat = employeeName .. " (" .. leaveName .. ") " .. usedLeave
+        local employee = Button:new(x, y + (height * (i - 1)), width, height, concat)
+        employee:setFontSize(FONT_SIZE.extra_small)
+        employee:setTextToLeft()
+        if isCarried then employee:setFontColor("RED") end
+        cell:addChild(employee)
+    end
+
+    return list
+end
+
+local function checkWeekends(dateNumber, startingWeekday, daysInMonth)
+    local firstSunday = (8 - startingWeekday) % 7 + 1
+    local firstSaturday = (14 - startingWeekday) % 7 + 1
+    for day = firstSunday, daysInMonth, 7 do
+        if day == dateNumber then return true end
+    end
+    for day = firstSaturday, daysInMonth, 7 do
+        if day == dateNumber then return true end
+    end
+
+    return false
+end
+
+function UIManager.loadCalendar(year, month)
+
+	-- creates the entire year date table
+	CalendarManager.createYearTree(year)
+	CalendarManager.createYearTree(year - 1)
+	CalendarManager.createYearTree(year + 1)
+
+	deleteCalendar()
+
+	local startingWeekday = CalendarManager.startingWeekDayTable[year][month]
+    local daysInMonth = CalendarManager.daysInMonthTable[year][month]
+    previousMonth = (month - 2) % 12 + 1
+    local previousMonthYear = (previousMonth == 12) and (year - 1) or year
+    local previousMonthLastDay = CalendarManager.daysInMonthTable[previousMonthYear][previousMonth]
+    nextMonth = (month % 12) + 1
+
+	--Insert the year and the month on the calendar and cellDates table for initialization
+    -- year cell:
+    local x, y = calculatePos(CELL_TYPE.YEAR, year)
+	local yearCell = Cell:new(x, y, CELL_SIZE.YEAR.width, CELL_SIZE.YEAR.height, CELL_TYPE.YEAR, year)
+    PopupManager.setYearPopup(yearCell, initial_year + 2, 
+        function(selected_number)
+            CalendarManager.destroyYearTree(currentYear)
+            CalendarManager.destroyYearTree(currentYear + 1)
+            CalendarManager.destroyYearTree(currentYear - 1)
+            currentYear = selected_number
+            calendar_changed = true
+        end
+        )
+    table.insert(UIManager.headers, yearCell)
+    -- month cell:
+    x, y = calculatePos(CELL_TYPE.MONTH, month)
+	local monthCell = Cell:new(x, y, CELL_SIZE.MONTH.width, CELL_SIZE.MONTH.height, CELL_TYPE.MONTH, month .. "월")
+    PopupManager.setMonthPopup(monthCell, 
+        function(selected_number)
+            currentMonth = selected_number
+            calendar_changed = true
+        end
+        )
+    table.insert(UIManager.headers, monthCell)
+    -- day cell:
+	for i=1, CELL_COUNT do
+        local cellType
+        local dateNumber = i - startingWeekday + 1
+		
+		if i < startingWeekday then
+			cellType = CELL_TYPE.PREVIOUS_MONTH_CELL
+            dateNumber = i + previousMonthLastDay - startingWeekday + 1
+		elseif dateNumber > daysInMonth then
+			cellType = CELL_TYPE.NEXT_MONTH_CELL
+            dateNumber = dateNumber - daysInMonth
+		else
+            cellType = CELL_TYPE.DAY
+		end
+
+        x, y = calculatePos(CELL_TYPE.DAY, i)
+
+        local dayCell = Cell:new(x, y, CELL_SIZE.DAY.width, CELL_SIZE.DAY.height, cellType, dateNumber)
+        table.insert(UIManager.currentCalendar, dayCell)
+        if dayCell.type == CELL_TYPE.DAY then
+            local employeeList = cellEmployeeLeaveList(dayCell, year, month, dateNumber)
+            local isHoliday = CalendarManager.calendarDataTree[year][month][dateNumber].isHoliday
+            local isWeekends = checkWeekends(dateNumber, startingWeekday, daysInMonth)
+            PopupManager.setCellPopup(
+                dayCell, 400, 300, year, month, dateNumber, isHoliday or isWeekends, 
+                employeeList, EmployeeManager, 
+                calendarChanged, checkAdmin, calculateUpToDateLeaves
+            )
+            dayCell:setOnRightClick(
+                function ()
+                    -- first, check if it is weekends
+                    if isWeekends then return end
+                    -- next, check if the cell holds any employees using leaves
+                    if dayCell.children and #dayCell.children > 0 then
+                        PopupManager.message_popup("연차를 사용한 사원을 삭제해주세요.")
+                        return
+                    end
+
+                    -- then apply right click
+                    CalendarManager.calendarDataTree[year][month][dateNumber].isHoliday =
+                        not CalendarManager.calendarDataTree[year][month][dateNumber].isHoliday
+                    -- update holiday data table
+                    CalendarManager.holidayTable[year] = CalendarManager.holidayTable[year] or {}
+                    CalendarManager.holidayTable[year][month] = CalendarManager.holidayTable[year][month] or {}
+                    if CalendarManager.calendarDataTree[year][month][dateNumber].isHoliday then
+                        CalendarManager.holidayTable[year][month][dateNumber] = true
+                    else
+                        CalendarManager.holidayTable[year][month][dateNumber] = nil
+                    end
+                    calendar_changed = true
+                end
+            )
+        end
+	end
+
+    -- add employee button position:
+    x = 100
+    y = y + CELL_SIZE.DAY.height + 10
+
+    local add_employee_button = GraphicsButton.createButton(x, y, "사원등록")
+    table.insert(UIManager.elements, add_employee_button)
+    add_employee_button:setOnClick(
+        function()
+            PopupManager.addEmployee(EmployeeManager, calendarChanged)
+        end
+    )
+
+    local show_employee_button = GraphicsButton.createButton(x + 200 + 50, y, "사원목록")
+    table.insert(UIManager.elements, show_employee_button)
+    show_employee_button:setOnClick(
+        function()
+            PopupManager.showEmployee(EmployeeManager, calendarChanged, setYearMonth)
+        end
+    )
+
+    local show_leave_conditions_button = GraphicsButton.createButton(x + 400 + 100, y, "연차현황")
+    table.insert(UIManager.elements, show_leave_conditions_button)
+    show_leave_conditions_button:setOnClick(
+        function ()
+            PopupManager.showAllEmployee(EmployeeManager, setYearMonth)
+        end
+    )
+    
+    if admin_mode == true then 
+        local adminText = "관리자 모드"
+        local width = Fonts.large:getWidth(adminText)
+        local height = Fonts.large:getHeight()
+        local screen_x, screen_y = love.graphics.getDimensions()
+        local x = screen_x - width
+        local y = screen_y - height
+        local is_admin_on = Button:new(x, y, width, height, adminText)
+        is_admin_on:setFontSize(FONT_SIZE.large)
+        table.insert(UIManager.elements, is_admin_on)
+    end
+end
+
+function UIManager.draw()
+    for i=1, #UIManager.elements do
+        UIManager.elements[i]:draw()
+    end
+
+    for i=1, #UIManager.headers do
+        local element = UIManager.headers[i]
+        local value = element.value
+
+        element:draw()
+        
+        love.graphics.setFont(Fonts.large)
+		love.graphics.print(
+			value, 
+			element.x + MARGIN.indent, 
+			element.y
+		)
+    end
+
+    for i=1, #UIManager.currentCalendar do
+        local element = UIManager.currentCalendar[i]
+        local value = element.value
+        local dayData = nil
+        local year = currentYear
+
+        if element.type == CELL_TYPE.PREVIOUS_MONTH_CELL then
+            if previousMonth == 12 then year = currentYear - 1 end
+            dayData = CalendarManager.calendarDataTree[year][previousMonth][value]
+        elseif element.type == CELL_TYPE.NEXT_MONTH_CELL then
+            if nextMonth == 1 then year = currentYear + 1 end
+            dayData = CalendarManager.calendarDataTree[year][nextMonth][value]
+        else
+            dayData = CalendarManager.calendarDataTree[year][currentMonth][value]
+        end
+
+        element:draw()
+
+		love.graphics.setFont(Fonts.small)
+
+        if dayData and dayData.isHoliday then
+            -- Holiday is red color
+            love.graphics.setColor(1, 0, 0)
+        else
+            -- otherwise it's black
+            love.graphics.setColor(0, 0, 0)
+        end
+
+		love.graphics.print(
+			value, 
+			element.x + MARGIN.indent, 
+			element.y
+		)
+    end
+
+	love.graphics.setFont(Fonts.medium)
+    
+    local height = Fonts.medium:getHeight()
+    for i=1, #UIManager.weekDays do
+        local element = UIManager.weekDays[i]
+        if element.draw then
+            element:draw()
+        end
+        local width = Fonts.medium:getWidth(week[i])
+		love.graphics.print(
+			week[i], 
+			element.x + (CELL_SIZE.WEEKDAY.width - width)/2, 
+			element.y + (CELL_SIZE.WEEKDAY.height - height)/2
+	    )
+    end
+
+    if #PopupManager.activePopup > 0 then
+        for i=1, #PopupManager.activePopup do
+            UIManager.dimBackground()
+            PopupManager.activePopup[i]:draw()
+        end
+    end
+    
+end
+
+function UIManager.dimBackground()
+	love.graphics.setColor(0, 0, 0, 0.5)
+	love.graphics.rectangle("fill", 0, 0, SCREEN_SIZE.width, SCREEN_SIZE.height)
+end
+
+return UIManager

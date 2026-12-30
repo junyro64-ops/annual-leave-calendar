@@ -6,3 +6,4 @@ save/
 *.exe
 .env
 .txt
+.bat

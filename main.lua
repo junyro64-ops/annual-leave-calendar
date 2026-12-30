@@ -9,9 +9,9 @@ local function loadData()
 	local saveData = SaveManager.load("calendar_save_data.json")
 
 	if saveData then
-		EmployeeManager.database = saveData.employees
-		EmployeeManager.leaveDateList = saveData.leaveDates
-		CalendarManager.holidayTable = saveData.holidays
+		EmployeeManager.database = saveData.employees or {}
+		EmployeeManager.leaveDateList = saveData.leaveDates or {}
+		CalendarManager.holidayTable = saveData.holidays or {}
 	else
 		EmployeeManager.database = {}
 		EmployeeManager.leaveDateList = {}
@@ -43,8 +43,8 @@ function love.load()
 	end
 
 	UIManager.loadWeekdays()
-	UIManager.loadCalendar(year, month)
 	love.window.setMode(SCREEN_SIZE.width, SCREEN_SIZE.height)
+	UIManager.loadCalendar(year, month)
 	love.graphics.setBackgroundColor(1,1,1)
 end
 

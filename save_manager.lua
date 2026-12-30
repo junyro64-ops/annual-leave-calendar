@@ -32,9 +32,11 @@ end
 function SaveManager.load(fileName)
     if love.filesystem.getInfo(fileName) then
         local contents = love.filesystem.read(fileName)
-        local decodeData = json.decode(contents)
-
-        return changeToNumbers(decodeData)
+        if not contents or contents == "" then return nil end
+        local ok, decodeData = pcall(json.decode, contents)
+        if ok and type(decodeData) == "table" then
+            return changeToNumbers(decodeData)
+        end
     end
 
     return nil

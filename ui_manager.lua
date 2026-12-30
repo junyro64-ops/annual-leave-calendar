@@ -5,8 +5,6 @@ local UIManager = {
     weekDays = {}
 }
 
-UIManager.activePopup = {}
-
 local Button = require("button")
 local GraphicsButton = require("graphics_button")
 
@@ -162,7 +160,7 @@ function UIManager.keypressed(key)
             if admin_mode == false then
                 PopupManager.message_popup("관리자 모드가 해제됐습니다.")
             else
-                PopupManager.message_popup("관리자 모드가 활성화됬습니다.")
+                PopupManager.message_popup("관리자 모드가 활성화됐습니다.")
             end
         end
     end
@@ -175,7 +173,17 @@ local function scrolling(popup, x, y)
     local scrollSpeed = 40
     popup.scrollY = popup.scrollY + (y * scrollSpeed)
 
-    local totalListHeight = popup.contentHeight or (#(popup.children) * popup.itemStride)
+    local totalListHeight = popup.contentHeight
+    if not totalListHeight then
+        local scrollableCount = 0
+        for _, child in ipairs(popup.children) do
+            if not child.isStatic then
+                scrollableCount = scrollableCount + 1
+            end
+        end
+        totalListHeight = scrollableCount * (popup.itemStride or 0)
+    end
+
     local listWindowHeight = popup.scroll_height
 
     local maxScroll = math.min(0, listWindowHeight - totalListHeight)
@@ -189,6 +197,7 @@ end
 
 function UIManager.wheelmoved(x, y)
     if #PopupManager.activePopup == 0 then
+        if y == 0 then return end
         y = (y > 0 and 1) or (y < 0 and -1) or 0
         if currentMonth == 1 and y > 0 then
             currentMonth = 12
@@ -302,21 +311,34 @@ end
 
 local function calculateUpToDateLeaves(name, _year, _month, _day, index)
     local employee = EmployeeManager.database[name]
+    if not employee or not employee.leaveDates then return 0, false end
+
     local data = employee.leaveDates
     local usedLeave = 0
 
     local activeStartMonth = employee.leaveStartMonth
-    local cycleYear = _year
-    if _month < activeStartMonth then
-        cycleYear = _year - 1
-    end
+    local cycleYear = (_month < activeStartMonth) and (_year - 1) or _year
 
-    if cycleYear < employee.leaveStartYear and employee.pastLeaveData and employee.pastLeaveData[cycleYear] then
-        activeStartMonth = employee.pastLeaveData[cycleYear].leaveStartMonth
+    local cycleMaxLeave = employee.maxLeave
+    local cycleCarriedLeave = employee.carriedLeave or 0
 
-        cycleYear = _year
-        if _month < activeStartMonth then
-            cycleYear = _year - 1
+    if cycleYear < employee.leaveStartYear then
+        local past = employee.pastLeaveData and employee.pastLeaveData[cycleYear]
+        if past then
+            activeStartMonth = past.leaveStartMonth or activeStartMonth
+            cycleYear = (_month < activeStartMonth) and (_year - 1) or _year
+            past = (employee.pastLeaveData and employee.pastLeaveData[cycleYear]) or past
+            cycleMaxLeave = past.maxLeave or employee.maxLeave
+            cycleCarriedLeave = past.carriedLeave or 0
+        else
+            cycleCarriedLeave = 0
+        end
+    elseif cycleYear > employee.leaveStartYear then
+        if cycleYear == employee.leaveStartYear + 1 then
+            local currentRemaining = employee.maxLeave + (employee.carriedLeave or 0) - (employee.usedLeave or 0)
+            cycleCarriedLeave = (currentRemaining < 0) and currentRemaining or 0
+        else
+            cycleCarriedLeave = 0
         end
     end
 
@@ -360,7 +382,11 @@ local function calculateUpToDateLeaves(name, _year, _month, _day, index)
         end
     end
 
-    return usedLeave
+    local effectiveLimit = cycleMaxLeave + cycleCarriedLeave
+    local isCarried = usedLeave > effectiveLimit
+    local displayAmount = isCarried and (effectiveLimit - usedLeave) or usedLeave
+
+    return displayAmount, isCarried
 end
 
 local function cellEmployeeLeaveList(cell, year, month, day)
@@ -382,7 +408,12 @@ local function cellEmployeeLeaveList(cell, year, month, day)
         local leaveType = listItem.key
 
         local index = 1
-        local leaveLimit = EmployeeManager.database[employeeName].leaveDates[year][month][day]
+        local empData = EmployeeManager.database[employeeName]
+        local leaveLimit = empData
+            and empData.leaveDates
+            and empData.leaveDates[year]
+            and empData.leaveDates[year][month]
+            and empData.leaveDates[year][month][day]
         if leaveLimit then
             for j, key in ipairs(leaveLimit) do
                 if key == leaveType then
@@ -393,11 +424,12 @@ local function cellEmployeeLeaveList(cell, year, month, day)
         end
         
         local leaveName = LEAVE_NAME[leaveType]
-        local usedLeave = calculateUpToDateLeaves(employeeName, year, month, day, index)
+        local usedLeave, isCarried = calculateUpToDateLeaves(employeeName, year, month, day, index)
         local concat = employeeName .. " (" .. leaveName .. ") " .. usedLeave
         local employee = Button:new(x, y + (height * (i - 1)), width, height, concat)
         employee:setFontSize(FONT_SIZE.extra_small)
         employee:setTextToLeft()
+        if isCarried then employee:setFontColor("RED") end
         cell:addChild(employee)
     end
 

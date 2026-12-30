@@ -1,7 +1,5 @@
 local CalendarManager = {}
 
-local json = require("json")
-
 CalendarManager.calendarDataTree = {}
 CalendarManager.startingWeekDayTable = {}
 CalendarManager.daysInMonthTable = {}

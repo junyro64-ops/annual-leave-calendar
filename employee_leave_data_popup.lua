@@ -80,7 +80,7 @@ local function topBoundary(x, y, leaveStartYear, leaveStartMonth)
 end
 
 local function createLabelWithSmallFont(text, color, func)
-    local label = Button:new(0, labelY, cellWidth, labelHeight, text)
+    local label = Button:new(0, 0, cellWidth, cellHeight, text)
     label:setFontSize(FONT_SIZE.small)
     if color then label:setFontColor(color) end
     if func then
@@ -130,15 +130,16 @@ local function bottomBoundary(x, y, employee, setYearMonth, closePopup)
         table.insert(monthlyData, monthlyLeaves)
     end
 
-    employee.carriedLeave = employee.carriedLeave or 0
-    local leavesLeft = createLabelWithSmallFont(employee.maxLeave + employee.carriedLeave - totalUsedLeave, "RED")
+    local carry = employee.carriedLeave or 0
+    local carryColor = carry < 0 and "RED" or "BLACK"
+    local leavesLeft = createLabelWithSmallFont(employee.maxLeave + carry - totalUsedLeave, "RED")
 
     local label_list = {}
     local bottom_boundary_left = {
         createCellWithLabel(0, 0, employee.name, employee.employmentYear),
         createLabelWithSmallFont(employee.position),
         createLabelWithSmallFont(employee.maxLeave),
-        createLabelWithSmallFont(employee.carriedLeave)
+        createLabelWithSmallFont(carry, carryColor)
     }
     for _, v in ipairs(bottom_boundary_left) do
         table.insert(label_list, v)
@@ -147,7 +148,6 @@ local function bottomBoundary(x, y, employee, setYearMonth, closePopup)
         table.insert(label_list, v)
     end
     local totalUsed = createLabelWithSmallFont(totalUsedLeave, "RED")
-    leavesLeft:setText(employee.maxLeave + employee.carriedLeave - totalUsedLeave)
     table.insert(label_list, totalUsed)
     table.insert(label_list, leavesLeft)
 

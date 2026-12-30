@@ -55,7 +55,7 @@ function TextInput:addText(t)
 end
 
 function TextInput:removeText()
-    if self.isActive and string.len(self.text) > 0 then
+    if self.isActive and self.compositeText == "" and string.len(self.text) > 0 then
         local byteoffset = utf8.offset(self.text, -1)
         if byteoffset then
             self.text = string.sub(self.text, 1, byteoffset - 1)
@@ -64,7 +64,7 @@ function TextInput:removeText()
 end
 
 function TextInput:returnText()
-    return self.text
+    return self.text .. self.compositeText
 end
 
 function TextInput:onClick()
@@ -76,6 +76,10 @@ function TextInput:setOnEnter(callback)
 end
 
 function TextInput:onEnter()
+    if self.compositeText ~= "" then
+        self.text = self.text .. self.compositeText
+        self.compositeText = ""
+    end
     if self.entered then
         self.entered()
     else
@@ -106,6 +110,7 @@ function TextInput:customDraw()
         displayText = self.placeholder
     end
 
+    love.graphics.setFont(self.Fonts.medium)
     love.graphics.print(displayText, 10, self.height / 2 - 15)
 
     if self.showCursor then
